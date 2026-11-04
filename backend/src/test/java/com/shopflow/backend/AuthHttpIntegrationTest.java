@@ -177,6 +177,31 @@ class AuthHttpIntegrationTest {
         assertEquals(200, request(ownerClient, path, "PUT", "{\"imageUrls\":[],\"specifications\":{}}", token).statusCode());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM product_specifications WHERE product_id=?", Integer.class, product));
     }
+    @Test void ownerManagesCustomersAndRevokesBlockedSessions() throws Exception {
+        var owner = user("SHOP_OWNER"); var customer = user("CUSTOMER"); var staff = user("WAREHOUSE");
+        var admin = client(); var buyer = client(); var warehouse = client();
+        login(admin, owner.getEmail()); login(buyer, customer.getEmail()); login(warehouse, staff.getEmail());
+        String url = "/admin/customers/" + customer.getId();
+        assertEquals(401, request(client(), "/admin/customers", "GET", null, null).statusCode());
+        assertEquals(403, request(warehouse, "/admin/customers", "GET", null, null).statusCode());
+        var list = request(admin, "/admin/customers?q=" + customer.getEmail(), "GET", null, null);
+        assertEquals(200, list.statusCode(), list.body());
+        assertEquals(customer.getId().longValue(), json.readTree(list.body()).get("items").get(0).get("userId").asLong());
+        assertFalse(list.body().contains("password"));
+        long customerOrder = seedOrder(customer.getId());
+        var detail = request(admin, url, "GET", null, null);
+        assertEquals(200, detail.statusCode(), detail.body());
+        assertEquals(50000, json.readTree(detail.body()).get("metrics").get("totalSpent").asLong());
+        assertEquals(customerOrder, json.readTree(detail.body()).get("recentOrders").get(0).get("orderId").asLong());
+        assertEquals(404, request(admin, "/admin/customers/" + owner.getId(), "GET", null, null).statusCode());
+        assertEquals(400, request(admin, url + "/status", "PATCH", "{}", csrf(admin)).statusCode());
+        assertEquals(200, request(admin, url + "/status", "PATCH", "{\"active\":false}", csrf(admin)).statusCode());
+        assertEquals(401, request(buyer, "/api/auth/session", "GET", null, null).statusCode());
+        assertNotEquals(200, request(client(), "/api/auth/login", "POST", "{\"email\":\"" + customer.getEmail() + "\",\"password\":\"" + password + "\"}", null).statusCode());
+        assertEquals(200, request(admin, url + "/status", "PATCH", "{\"active\":true}", csrf(admin)).statusCode());
+        login(client(), customer.getEmail());
+    }
+
 
     long checkoutProduct() {
         String tag=UUID.randomUUID().toString();

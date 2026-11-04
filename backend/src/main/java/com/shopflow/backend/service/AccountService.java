@@ -80,6 +80,27 @@ public class AccountService {
         return new PageResponse<>(result.getContent().stream().map(AccountService::view).toList(), page, size,
                 result.getTotalElements(), result.getTotalPages());
     }
+    public PageResponse<AccountProfile> customers(int page, int size, String query) {
+        if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("Invalid page or size");
+        var result = users.searchCustomers(query == null ? "" : query.trim(),
+                PageRequest.of(page, size, Sort.by("id").descending()));
+        return new PageResponse<>(result.getContent().stream().map(AccountService::view).toList(), page, size,
+                result.getTotalElements(), result.getTotalPages());
+    }
+    public AccountProfile customer(long id) { return view(requireCustomer(id)); }
+    @Transactional
+    public AccountProfile setCustomerActive(long id, boolean active) {
+        User customer = requireCustomer(id);
+        boolean changed = customer.isActive() != active;
+        customer.setActive(active);
+        AccountProfile result = view(users.save(customer));
+        if (changed && !active) expireSessions(customer.getEmail());
+        return result;
+    }
+    private User requireCustomer(long id) {
+        return users.findById(id).filter(user -> "CUSTOMER".equals(user.getRole()))
+                .orElseThrow(() -> new CatalogNotFoundException("Customer was not found"));
+    }
     @Transactional
     public AccountProfile updateEmployee(long id, String displayName, String phone, String role, boolean active) {
         User user = users.findById(id).filter(u -> EMPLOYEE_ROLES.contains(u.getRole()))
