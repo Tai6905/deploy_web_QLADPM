@@ -20,24 +20,26 @@ async function load() {
   loading.value = true; error.value = "";
   try {
     const next = await shopflowApi.getEmployees({ page: page.value - 1, size: size.value, query: query.value });
-    if (id === loadId) result.value = next;
+    if (id === loadId) { if (next.totalPages > 0 && page.value > next.totalPages) { page.value = next.totalPages; return; } result.value = next; }
   } catch (cause) { if (id === loadId) error.value = cause instanceof Error ? cause.message : "Không tải được nhân viên."; }
   finally { if (id === loadId) loading.value = false; }
 }
 watch([page, size, query], load, { immediate: true });
 watch(search, value => { clearTimeout(timer); timer = setTimeout(() => { page.value = 1; query.value = value; }, 250); });
 onUnmounted(() => { ++loadId; clearTimeout(timer); });
-function reset() {
+function reset(force = false) {
+  if (saving.value && !force) return;
   editingId.value = null;
   Object.assign(form, { displayName: "", email: "", password: "", phone: "", role: "SALES_STAFF", active: true });
 }
 function edit(employee: AccountProfile) {
+  if (saving.value) return; error.value = ""; success.value = "";
   editingId.value = employee.userId;
   Object.assign(form, { displayName: employee.displayName, email: employee.email, password: "", phone: employee.phone || "", role: employee.role, active: employee.active });
 }
 async function toggle(employee: AccountProfile) {
   if (saving.value || !["SALES_STAFF", "WAREHOUSE"].includes(employee.role)) return;
-  saving.value = true; error.value = "";
+  saving.value = true; error.value = ""; success.value = "";
   try {
     await shopflowApi.updateEmployee(employee.userId, { displayName: employee.displayName, phone: employee.phone, role: employee.role as "SALES_STAFF" | "WAREHOUSE", active: !employee.active });
     success.value = employee.active ? "Đã khóa tài khoản và thu hồi phiên đăng nhập." : "Đã mở lại tài khoản.";
@@ -48,6 +50,8 @@ async function toggle(employee: AccountProfile) {
 
 async function createEmployee() {
   if (saving.value) return;
+  if (!form.displayName.trim() || form.displayName.trim().length > 255 || !['SALES_STAFF', 'WAREHOUSE'].includes(form.role)) { error.value = 'Nhập tên và vai trò nhân viên hợp lệ.'; return; }
+  if (editingId.value == null && (form.password.length < 8 || new TextEncoder().encode(form.password).length > 72)) { error.value = 'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte UTF-8.'; return; }
   saving.value = true;
   error.value = "";
   success.value = "";
@@ -65,7 +69,7 @@ async function createEmployee() {
     success.value = `Đã tạo tài khoản nhân viên ${employee.username}.`;
     page.value = 1;
     }
-    reset(); await load();
+    reset(true); await load();
   } catch (cause) {
     error.value =
       cause instanceof Error ? cause.message : "Không thể tạo tài khoản nhân viên.";
@@ -86,7 +90,7 @@ async function createEmployee() {
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-if="success" class="form-success" role="status">{{ success }}</p>
     <div class="account-grid">
-    <form class="auth-form staff-form" @submit.prevent="createEmployee">
+    <form class="auth-form staff-form" @submit.prevent="createEmployee"><fieldset :disabled="saving">
       <h3>{{ editingId === null ? 'Tạo nhân viên' : 'Cập nhật nhân viên' }}</h3>
       <label class="form-label">
         Tên nhân viên
@@ -114,8 +118,8 @@ async function createEmployee() {
       <button class="button button-primary" type="submit" :disabled="saving">
         {{ saving ? "Đang lưu..." : editingId === null ? "Tạo tài khoản nhân viên" : "Lưu thay đổi" }}
       </button>
-      <button v-if="editingId !== null" type="button" class="button button-outline" @click="reset">Hủy sửa</button>
-    </form>
+      <button v-if="editingId !== null" type="button" class="button button-outline" @click="reset()">Hủy sửa</button>
+    </fieldset></form>
     <div class="account-card staff-list">
       <div class="account-section-heading"><h3>Danh sách nhân viên</h3><button class="button button-outline" :disabled="loading" @click="load">Tải lại</button></div>
       <label class="form-label">Tìm nhân viên<input v-model="search" type="search" placeholder="Tên hoặc email" /></label>

@@ -9,6 +9,8 @@ export type AppPage =
   | "receiving"
   | "returns"
   | "staff"
+  | "vouchers"
+  | "chat"
   | "profile"
   | "purchases"
   | "cancellations"
@@ -24,6 +26,8 @@ const pageRoles: Record<AppPage, UserRole[]> = {
   receiving: ["WAREHOUSE", "SHOP_OWNER"],
   returns: ["WAREHOUSE", "SHOP_OWNER"],
   staff: ["SHOP_OWNER"],
+  vouchers: ["SHOP_OWNER"],
+  chat: ["CUSTOMER", "SHOP_OWNER", "SALES_STAFF"],
   customer: ["CUSTOMER", "WAREHOUSE", "SHOP_OWNER", "SALES_STAFF"],
   profile: ["CUSTOMER", "WAREHOUSE", "SHOP_OWNER", "SALES_STAFF"],
   purchases: ["CUSTOMER", "WAREHOUSE", "SHOP_OWNER", "SALES_STAFF"],

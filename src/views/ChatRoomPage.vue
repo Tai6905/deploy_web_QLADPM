@@ -1,0 +1,50 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { ArrowLeft, MessageCircle, Send, RefreshCw } from 'lucide-vue-next';
+import { workspaceApi, type ChatMessage, type ChatRoom } from '../api/workspace';
+import { currentUser, dataSource } from '../auth/session';
+import StorefrontNav from '../components/StorefrontNav.vue';
+const rooms = ref<ChatRoom[]>([]), messages = ref<ChatMessage[]>([]), selected = ref<ChatRoom | null>(null);
+const loading = ref(false), threadLoading = ref(false), sending = ref(false), error = ref(''), draft = ref(''), search = ref('');
+const olderLoading = ref(false), hasOlder = ref(false), polling = ref(false);
+const thread = ref<HTMLElement | null>(null);
+const support = computed(() => ['SHOP_OWNER', 'SALES_STAFF'].includes(currentUser.value?.role ?? ''));
+const visibleRooms = computed(() => rooms.value.filter(r => `${r.customerName} ${r.subject} ${r.lastMessage ?? ''}`.toLowerCase().includes(search.value.toLowerCase())));
+let roomLoadId = 0, receivedThrough = 0;
+let timer: ReturnType<typeof setInterval> | undefined, selectionId = 0, disposed = false;
+const date = (value: string) => new Date(value).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+async function scrollDown(force = false) { const el = thread.value; const nearEnd = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 100; await nextTick(); if (thread.value && (force || nearEnd)) thread.value.scrollTop = thread.value.scrollHeight; }
+async function open(room: ChatRoom) { if (sending.value) return; const request = ++selectionId; selected.value = room; messages.value = []; receivedThrough = 0; hasOlder.value = false; draft.value = ''; threadLoading.value = true; error.value = ''; try { const result = await workspaceApi.messages(room.id); if (disposed || request !== selectionId) return; messages.value = result; receivedThrough = result.at(-1)?.id ?? 0; hasOlder.value = result.length === 100; await scrollDown(true); } catch (e) { if (request === selectionId) error.value = e instanceof Error ? e.message : 'Không tải được tin nhắn.'; } finally { if (request === selectionId) threadLoading.value = false; } }
+async function load() { if (dataSource !== 'api') return; loading.value = true; error.value = ''; const request = ++roomLoadId; try { const result = await workspaceApi.rooms(); if (disposed || request !== roomLoadId) return; rooms.value = result; if (!selected.value && rooms.value.length) await open(rooms.value[0]!); } catch (e) { error.value = e instanceof Error ? e.message : 'Không tải được phòng chat.'; } finally { loading.value = false; } }
+async function create() { if (loading.value || dataSource !== 'api') return; loading.value = true; error.value = ''; try { const room = await workspaceApi.createRoom('Tư vấn mua hàng và hỗ trợ đơn hàng'); if (disposed) return; if (!rooms.value.some(r => r.id === room.id)) rooms.value.unshift(room); await open(room); } catch (e) { error.value = e instanceof Error ? e.message : 'Không mở được cuộc trò chuyện.'; } finally { loading.value = false; } }
+async function poll() { if (disposed || polling.value || loading.value || threadLoading.value || sending.value || document.hidden || dataSource !== 'api') return; polling.value = true; const request = selectionId, roomId = selected.value?.id; try { const result = await workspaceApi.rooms(); if (disposed) return; rooms.value = result; if (request !== selectionId) return; if (roomId) { const added = await workspaceApi.messages(roomId, receivedThrough); if (disposed || request !== selectionId) return; receivedThrough = added.at(-1)?.id ?? receivedThrough; const seen = new Set(messages.value.map(m => m.id)); messages.value = [...messages.value, ...added.filter(m => !seen.has(m.id))].sort((a,b) => a.id - b.id); if (added.length) await scrollDown(); } error.value = ''; } catch (e) { if (!disposed && request === selectionId) error.value = e instanceof Error ? e.message : 'Mất kết nối phòng chat.'; } finally { polling.value = false; } }
+async function send() { const body = draft.value.trim(), room = selected.value; if (body.length > 2000) return; if (!body || !room || sending.value || threadLoading.value) return; sending.value = true; error.value = ''; const request = selectionId; try { const result = await workspaceApi.sendMessage(room.id, body); if (disposed || request !== selectionId) return; if (!messages.value.some(m => m.id === result.id)) messages.value.push(result); messages.value.sort((a,b) => a.id - b.id); draft.value = ''; const current = rooms.value.find(r => r.id === room.id); if (current) { current.lastMessage = result.body; current.updatedAt = result.createdAt; rooms.value.sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)); } await scrollDown(true); } catch (e) { error.value = e instanceof Error ? e.message : 'Không gửi được tin nhắn.'; } finally { sending.value = false; } }
+async function older() {
+  const room = selected.value, first = messages.value[0]?.id, request = selectionId;
+  if (!room || !first || olderLoading.value) return;
+  olderLoading.value = true;
+  try {
+    const result = await workspaceApi.messages(room.id, 0, first);
+    if (disposed || request !== selectionId) return;
+    const el = thread.value, height = el?.scrollHeight ?? 0;
+    const seen = new Set(messages.value.map(message => message.id));
+    messages.value.unshift(...result.filter(message => !seen.has(message.id)));
+    hasOlder.value = result.length === 100;
+    await nextTick(); if (el) el.scrollTop += el.scrollHeight - height;
+  } catch (cause) { if (!disposed && request === selectionId) error.value = cause instanceof Error ? cause.message : 'Không tải được lịch sử.'; }
+  finally { olderLoading.value = false; }
+}
+function enter(event: KeyboardEvent) { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } }
+onMounted(async () => { await load(); if (!disposed) timer = setInterval(() => void poll(), 5000); });
+onUnmounted(() => { disposed = true; ++selectionId; ++roomLoadId; clearInterval(timer); });
+</script>
+<template>
+  <main class="account-page chat-page">
+    <StorefrontNav />
+    <div class="account-content workspace-feature"><div class="feature-toolbar"><div><RouterLink :to="support ? '/orders' : '/profile'" class="text-link"><ArrowLeft :size="15" /> {{ support ? 'Về quản lý đơn hàng' : 'Về tài khoản' }}</RouterLink><h1>{{ support ? 'Hộp thư hỗ trợ' : 'Trò chuyện với ShopFlow' }}</h1><p>Tư vấn nhạc cụ, theo dõi đơn hàng và hỗ trợ sau mua.</p></div><button class="button button-outline" :disabled="loading || dataSource !== 'api'" @click="load"><RefreshCw :size="16" /> Tải lại</button></div>
+    <p v-if="dataSource === 'demo'" class="feature-notice">Phòng chat cần kết nối API để lưu và nhận tin nhắn.</p><p v-if="error" role="alert" class="form-error">{{ error }}</p>
+    <div class="chat-layout panel"><aside class="chat-inbox"><h2><MessageCircle :size="18" /> Cuộc trò chuyện</h2><label class="sr-only" for="chat-search">Tìm cuộc trò chuyện</label><input id="chat-search" v-model="search" type="search" placeholder="Tìm cuộc trò chuyện…" /><p v-if="loading" role="status">Đang tải hộp thư…</p><button v-for="room in visibleRooms" :key="room.id" class="chat-room" :aria-current="selected?.id === room.id ? 'true' : undefined" :class="{ 'is-active': selected?.id === room.id }" :disabled="sending" @click="open(room)"><strong>{{ support ? room.customerName : 'ShopFlow · Hỗ trợ' }}</strong><span>{{ room.lastMessage || room.subject }}</span><small>{{ date(room.updatedAt) }}</small></button><p v-if="!loading && !visibleRooms.length" class="feature-empty">Chưa có cuộc trò chuyện phù hợp.</p><button v-if="!support && !rooms.length" class="button button-primary" :disabled="loading || dataSource !== 'api'" @click="create">Bắt đầu trò chuyện</button></aside>
+    <section class="chat-conversation" aria-label="Nội dung cuộc trò chuyện"><template v-if="selected"><header class="chat-thread-heading"><strong>{{ support ? selected.customerName : 'Đội ngũ ShopFlow' }}</strong><span>{{ selected.subject }}</span></header><div ref="thread" class="chat-messages" aria-live="polite" aria-relevant="additions"><button v-if="hasOlder && !threadLoading" class="button button-outline chat-more" :disabled="olderLoading" @click="older">{{ olderLoading ? 'Đang tải…' : 'Xem tin nhắn cũ hơn' }}</button><p v-if="threadLoading" role="status">Đang tải tin nhắn…</p><p v-else-if="!messages.length" class="feature-empty">Gửi lời nhắn đầu tiên để bắt đầu cuộc trò chuyện.</p><article v-for="message in messages" :key="message.id" class="chat-message" :class="{ 'is-mine': message.senderId === currentUser?.userId }"><strong>{{ message.senderName }}</strong><p>{{ message.body }}</p><time :datetime="message.createdAt">{{ date(message.createdAt) }}</time></article><button v-if="messages.length && !threadLoading" class="button button-outline chat-more" :disabled="polling" @click="poll">Kiểm tra tin mới</button></div><form class="chat-composer" @submit.prevent="send"><label for="chat-draft" class="sr-only">Nhập tin nhắn</label><textarea id="chat-draft" v-model="draft" maxlength="2000" rows="2" placeholder="Nhập tin nhắn…" :disabled="sending || threadLoading" @keydown="enter" /><button class="button button-primary" :disabled="!draft.trim() || sending || threadLoading"><Send :size="17" /> {{ sending ? 'Đang gửi…' : 'Gửi' }}</button><small>Enter để gửi · Shift + Enter để xuống dòng · {{ draft.length }}/2000</small></form></template><div v-else class="chat-welcome"><MessageCircle :size="40" /><h2>Mọi hỗ trợ bắt đầu từ một lời nhắn</h2><p>{{ support ? 'Chọn cuộc trò chuyện để phản hồi khách hàng.' : 'Kết nối với cửa hàng để được tư vấn và hỗ trợ.' }}</p><button v-if="!support && !rooms.length" class="button button-primary" :disabled="loading || dataSource !== 'api'" @click="create">Bắt đầu trò chuyện</button></div></section></div>
+    </div>
+  </main>
+</template>

@@ -4,6 +4,8 @@ import { useCart } from "./cart";
 import { useRoute, useRouter } from "vue-router";
 import {
   Activity,
+  Ticket,
+  MessageCircle,
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
@@ -73,8 +75,11 @@ import OrdersDeliveryPage from "./views/OrdersDeliveryPage.vue";
 import ProductsInventoryPage from "./views/ProductsInventoryPage.vue";
 import ReturnsPage from "./views/ReturnsPage.vue";
 import StaffPage from "./views/StaffPage.vue";
+import VouchersPage from "./views/VouchersPage.vue";
+import ChatRoomPage from "./views/ChatRoomPage.vue";
 import AccountPage from "./views/AccountPage.vue";
 import OrderCancellationsPage from './views/OrderCancellationsPage.vue';
+import RevenueChart from "./components/RevenueChart.vue";
 import AnimatedNumber from "./components/AnimatedNumber.vue";
 import ProductPage from "./views/ProductPage.vue";
 import StoreInfoPage from "./views/StoreInfoPage.vue";
@@ -103,6 +108,7 @@ const page = computed(() =>
   route.path === "/login" ||
   route.path === "/forbidden" ||
   route.path === "/profile" ||
+  route.path === "/chat" ||
   route.path === "/purchases" ||
   route.path === "/cancellations" ||
   route.path === "/checkout" ||
@@ -111,7 +117,7 @@ const page = computed(() =>
     ? route.path.slice(1)
     : String(route.params.page || "overview"),
 );
-const search = ref("");
+const search = ref(typeof route.query.q === "string" ? route.query.q : "");
 const mobileMenuOpen = ref(false);
 const modalKind = ref<ModalKind>(null);
 const toast = ref("");
@@ -121,6 +127,24 @@ const selectedProductId = ref<number | null>(null);
 const apiProductPage = ref<ApiPage<ProductListItem> | null>(null);
 const apiOrderPage = ref<ApiPage<OrderSummary> | null>(null);
 const apiDashboard = ref<DashboardSummary | null>(null);
+const dashboardRange = ref<DashboardSummary['range']>('7d');
+const dashboardLoading = ref(false);
+let dashboardLoadId = 0;
+async function loadDashboardSummary() {
+  const request = ++dashboardLoadId;
+  dashboardLoading.value = true;
+  try {
+    const summary = await shopflowApi.getDashboard(dashboardRange.value);
+    if (request === dashboardLoadId && page.value === 'overview') apiDashboard.value = summary;
+    return summary;
+  } finally { if (request === dashboardLoadId) dashboardLoading.value = false; }
+}
+watch(dashboardRange, async () => {
+  if (dataSource !== 'api' || page.value !== 'overview') return;
+  apiWorkspaceError.value = '';
+  try { await loadDashboardSummary(); }
+  catch (cause) { apiWorkspaceError.value = cause instanceof Error ? cause.message : 'Không tải được doanh thu.'; }
+});
 const apiInventory = ref<InventoryItem[]>([]);
 const apiDeliveries = ref<DeliveryOrder[]>([]);
 const apiOrderProducts = ref<Product[]>([]);
@@ -135,9 +159,10 @@ const instrumentFilters = ref<Specifications>({});
 const newProductSpecifications = ref<Specifications>({});
 const comparisonError = ref('');
 function toggleComparison(product: Product) { comparisonError.value = comparison.toggle(product); }
+function priceValue(value: number | null) { return value == null || String(value) === "" ? undefined : value; }
 const filterError = computed(() => {
-  if ([minPriceFilter.value, maxPriceFilter.value].some(value => value != null && (!Number.isSafeInteger(value) || value < 0))) return 'Giá lọc phải là số nguyên VND không âm.';
-  return minPriceFilter.value != null && maxPriceFilter.value != null && minPriceFilter.value > maxPriceFilter.value ? 'Giá thấp nhất phải nhỏ hơn hoặc bằng giá cao nhất.' : '';
+  if ([priceValue(minPriceFilter.value), priceValue(maxPriceFilter.value)].some(value => value != null && (!Number.isSafeInteger(value) || value < 0))) return 'Giá lọc phải là số nguyên VND không âm.';
+  return priceValue(minPriceFilter.value) != null && priceValue(maxPriceFilter.value) != null && minPriceFilter.value! > maxPriceFilter.value! ? 'Giá thấp nhất phải nhỏ hơn hoặc bằng giá cao nhất.' : '';
 });
 function resetStoreFilters() { instrumentFilters.value = {}; minPriceFilter.value = null; maxPriceFilter.value = null; ratingFilter.value = 0; stockFilter.value = false; categoryFilter.value = 'all'; sortFilter.value = 'newest'; search.value = ''; }
 const apiProductLoading = ref(false);
@@ -260,6 +285,8 @@ const allNavGroups = [
       { title: "Sản phẩm", page: "products", icon: Boxes },
       { title: "Giao hàng", page: "delivery", icon: Truck },
       { title: "Đổi trả", page: "returns", icon: RotateCcw },
+      { title: "Voucher", page: "vouchers", icon: Ticket },
+      { title: "Chat hỗ trợ", page: "chat", icon: MessageCircle },
     ],
   },
   {
@@ -301,6 +328,7 @@ const pageNames: Record<string, string> = {
   receiving: "Nhập hàng",
   returns: "Đổi trả",
   staff: "Nhân viên",
+  vouchers: "Quản lý voucher",
 };
 const title = computed(() => pageNames[page.value] || "Tổng quan");
 const actionLabel = computed(() => {
@@ -335,11 +363,17 @@ const matchingOrders = computed(() =>
       .includes(search.value.toLowerCase()),
   ),
 );
+const returnStatusFilter = ref("all");
+const returnMutationBusy = ref(false);
+const returnQuantities = reactive<Record<number, number>>({});
+const returnOrder = computed(() => apiReturnableOrders.value.find(item => item.orderId === Number(form.orderId)));
+watch(() => form.orderId, () => { Object.keys(returnQuantities).forEach(key => delete returnQuantities[Number(key)]); });
+watch(returnStatusFilter, () => { if (currentPage.value !== 1) void updatePagination(1); });
 const matchingReturns = computed(() =>
   returns.value.filter((request) =>
-    `${request.id} ${request.order} ${request.customer}`
+    `${request.id} ${request.order} ${request.customer} ${request.reason} ${request.items?.map(item => item.productName).join(" ") || ""}`
       .toLowerCase()
-      .includes(search.value.toLowerCase()),
+      .includes(search.value.trim().toLowerCase()) && (returnStatusFilter.value === "all" || request.status === returnStatusFilter.value),
   ),
 );
 const currentPage = computed(() => Math.max(1, Math.floor(Number(route.query.page)) || 1));
@@ -413,15 +447,6 @@ const averagePaidOrder = computed(() => {
   const count = apiDashboard.value?.paidOrderCount ?? orders.value.filter((item) => item.payment === "Đã thanh toán").length;
   return count ? Math.round(salesTotal.value / count) : 0;
 });
-const revenueChart = computed(() => {
-  const days = apiDashboard.value?.dailyRevenue ?? [];
-  const max = Math.max(1, ...days.map((day) => day.revenue));
-  return {
-    points: days.map((day, index) => `${index * 700 / Math.max(days.length - 1, 1)},${180 - day.revenue / max * 160}`).join(" "),
-    labels: days.map((day) => day.date.slice(5).split("-").reverse().join("/")),
-    max,
-  };
-});
 const today = new Intl.DateTimeFormat("vi-VN", {
   weekday: "long",
   day: "numeric",
@@ -430,7 +455,7 @@ const today = new Intl.DateTimeFormat("vi-VN", {
 }).format(new Date());
 let workspaceLoadId = 0;
 let catalogLoadId = 0;
-const debouncedSearch = ref("");
+const debouncedSearch = ref(search.value.trim());
 const workspaceSearch = computed(() => page.value === "orders" ? debouncedSearch.value : "");
 const workspacePage = computed(() => page.value === "orders" ? currentPage.value : 1);
 const workspaceSize = computed(() => page.value === "orders" ? pageSize.value : 5);
@@ -446,7 +471,7 @@ const categoryOptions = computed(() =>
 watch(search, (value) => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
-    debouncedSearch.value = value;
+    debouncedSearch.value = value.trim();
     if (currentPage.value !== 1) void updatePagination(1);
   }, 250);
 });
@@ -456,11 +481,11 @@ watch([categoryFilter, sortFilter, minPriceFilter, maxPriceFilter, ratingFilter,
 watch(products, (items) => {
   if (dataSource === "demo" || page.value === "customer" || page.value === "products") refreshCart(items);
 });
-onUnmounted(() => { clearTimeout(searchTimer); clearTimeout(toastTimer); ++catalogLoadId; ++workspaceLoadId; });
+onUnmounted(() => { clearTimeout(searchTimer); clearTimeout(toastTimer); ++dashboardLoadId; ++catalogLoadId; ++workspaceLoadId; });
 watch(page, () => {
   clearTimeout(searchTimer);
-  search.value = "";
-  debouncedSearch.value = "";
+  search.value = typeof route.query.q === 'string' ? route.query.q : '';
+  debouncedSearch.value = search.value.trim();
   categoryFilter.value = "all";
   instrumentFilters.value = {};
 });
@@ -489,8 +514,8 @@ watch(
               ? undefined
               : Number(categoryFilter.value),
           sort: sortFilter.value,
-          minPrice: minPriceFilter.value ?? undefined,
-          maxPrice: maxPriceFilter.value ?? undefined,
+          minPrice: priceValue(minPriceFilter.value),
+          maxPrice: priceValue(maxPriceFilter.value),
           rating: ratingFilter.value || undefined,
           inStock: stockFilter.value || undefined,
           specifications: instrumentFilters.value,
@@ -524,7 +549,7 @@ watch(
   [page, workspacePage, workspaceSize, workspaceSearch],
   async ([activePage]) => {
     const loadId = ++workspaceLoadId;
-    if (dataSource !== "api" || ["customer", "products", "login", "forbidden", "staff", "profile", "purchases", "cancellations", "product", "about", "guide", "checkout", "compare"].includes(activePage)) {
+    if (dataSource !== "api" || ["customer", "products", "login", "forbidden", "staff", "profile", "purchases", "cancellations", "product", "about", "guide", "checkout", "compare", "vouchers", "chat"].includes(activePage)) {
       apiWorkspaceLoading.value = false;
       return;
     }
@@ -532,13 +557,12 @@ watch(
     apiWorkspaceError.value = "";
     try {
       if (activePage === "overview") {
-        const [summary, orderResult, inventory] = await Promise.all([
-          shopflowApi.getDashboard("7d"),
+        const [_summary, orderResult, inventory] = await Promise.all([
+          loadDashboardSummary(),
           shopflowApi.getOrders({ page: 0, size: 5 }),
           shopflowApi.getInventory(),
         ]);
         if (loadId !== workspaceLoadId) return;
-        apiDashboard.value = summary;
         apiOrderPage.value = orderResult;
         orders.value = orderResult.items.map(toOrderView);
         apiInventory.value = inventory;
@@ -769,6 +793,7 @@ function openProductDetail(id: number) {
 }
 
 async function submitModal() {
+  if (apiProductSaving.value || apiOrderSaving.value || apiReturnSaving.value || apiStockSaving.value) return;
   formError.value = "";
   if (modalKind.value === "order") {
     if (dataSource === "api") {
@@ -887,8 +912,8 @@ async function submitModal() {
         (item) => item.orderId === orderId,
       );
       const items =
-        order?.items.filter((item) => item.returnableQuantity > 0) ?? [];
-      if (!order || !items.length || !form.reason.trim()) {
+        order?.items.filter((item) => (returnQuantities[item.orderItemId] || 0) > 0) ?? [];
+      if (!order || !items.length || !form.reason.trim() || items.some(item => !Number.isInteger(returnQuantities[item.orderItemId]) || returnQuantities[item.orderItemId]! > item.returnableQuantity)) {
         formError.value =
           "Chọn đơn hàng đủ điều kiện và nhập lý do đổi trả.";
         return;
@@ -898,10 +923,7 @@ async function submitModal() {
         await shopflowApi.createReturn({
           orderId: order.orderId,
           reason: form.reason.trim(),
-          items: items.map(({ orderItemId, returnableQuantity }) => ({
-            orderItemId,
-            quantity: returnableQuantity,
-          })),
+          items: items.map(({ orderItemId }) => ({ orderItemId, quantity: returnQuantities[orderItemId]! })),
         });
         const [apiReturns, returnableOrders] = await Promise.all([
           shopflowApi.getReturns(),
@@ -1119,7 +1141,9 @@ async function advanceOrder(order: Order) {
 async function setReturnStatus(
   request: ReturnRequest,
   status: ReturnRequest["status"],
+  canRestock?: boolean,
 ) {
+  if (returnMutationBusy.value) return;
   const action = status === "Đã nhập kho" ? "restockReturn" : "approveReturn";
   if (!canPerform(action, currentRole.value)) {
     notify("Vai trò hiện tại không có quyền thực hiện thao tác này");
@@ -1139,14 +1163,9 @@ async function setReturnStatus(
       "Đã nhập kho": "RESTOCKED",
       "Đã từ chối": "REJECTED",
     };
-    const restockable =
-      status === "Đã chấp nhận"
-        ? window.confirm(
-            "Hàng hoàn còn đủ điều kiện nhập lại kho không? Chọn OK nếu có, Hủy nếu không.",
-          )
-        : status === "Đã nhập kho"
-          ? true
-          : undefined;
+    const restockable = status === "Đã chấp nhận" ? canRestock : status === "Đã nhập kho" ? true : undefined;
+    if (status === "Đã chấp nhận" && restockable == null) return;
+    returnMutationBusy.value = true;
     try {
       await shopflowApi.updateReturn(
         request.apiId,
@@ -1166,10 +1185,11 @@ async function setReturnStatus(
           ? error.message
           : "Không cập nhật được yêu cầu đổi trả.",
       );
-    }
+    } finally { returnMutationBusy.value = false; }
     return;
   }
   request.status = status;
+  if (status === "Đã chấp nhận") request.restockable = canRestock;
   notify(`Đã cập nhật yêu cầu ${request.id}`);
 }
 
@@ -1319,8 +1339,12 @@ function primaryAction() {
 }
 
 function submitSearch() {
-  if (page.value === "overview" && search.value.trim())
-    void router.push("/orders");
+  if (page.value === "overview" && search.value.trim()) {
+    void router.push({ path: '/orders', query: { q: search.value.trim() } });
+    return;
+  }
+  clearTimeout(searchTimer); debouncedSearch.value = search.value.trim();
+  if (currentPage.value !== 1) void updatePagination(1);
 }
 
 function statusClass(status: string) {
@@ -1353,6 +1377,7 @@ function finishPageTransition() {
   <CheckoutPage v-else-if="page === 'checkout'" :cart-items="cartItems" :cart-total="cartTotal" @clear-cart="clearCart" @refresh-products="refreshCart" />
   <ProductPage v-else-if="page === 'product'" :product-id="Number(route.params.id)" :cart-quantity="cart[Number(route.params.id)] || 0" @add="addToCart" />
   <StoreInfoPage v-else-if="page === 'about' || page === 'guide'" :key="page" :section="page" />
+  <ChatRoomPage v-else-if="page === 'chat'" />
   <AccountPage v-else-if="page === 'profile' || page === 'purchases'" :key="page" :tab="page" @logout="logout" @password-changed="passwordChanged" />
   <main v-else-if="page === 'forbidden'" class="auth-page">
     <section class="auth-panel forbidden-panel">
@@ -1410,7 +1435,7 @@ function finishPageTransition() {
         >
         <details v-if="currentUser" class="account-menu">
           <summary>{{ currentUser.displayName }}</summary>
-          <nav><RouterLink to="/profile">Thông tin cá nhân</RouterLink><RouterLink to="/purchases">Lịch sử mua / Theo dõi đơn</RouterLink><RouterLink to="/cancellations?scope=mine">Đơn đã hủy</RouterLink></nav>
+          <nav><RouterLink to="/profile">Thông tin cá nhân</RouterLink><RouterLink to="/purchases">Lịch sử mua / Theo dõi đơn</RouterLink><RouterLink v-if="canAccessPage('chat', currentRole)" to="/chat">Chat hỗ trợ</RouterLink><RouterLink to="/cancellations?scope=mine">Đơn đã hủy</RouterLink></nav>
         </details>
         <button v-if="currentUser" class="button button-outline" @click="logout"><LogOut :size="15" />Đăng xuất</button>
         <RouterLink
@@ -1743,6 +1768,7 @@ function finishPageTransition() {
             <p v-if="page === 'overview'">
               Chào {{ currentUser?.displayName || "bạn" }}. Đây là tình hình cửa hàng hôm nay.
             </p>
+            <p v-else-if="page === 'vouchers'">Thiết lập ưu đãi, thời gian áp dụng và giới hạn sử dụng.</p>
             <p v-else-if="page === 'staff'">
               Tạo và cấp quyền truy cập cho nhân viên cửa hàng.
             </p>
@@ -1765,7 +1791,7 @@ function finishPageTransition() {
           <div class="heading-actions">
             <span class="date-chip"><CalendarDays :size="16" />{{ today }}</span>
             <button
-              v-if="page !== 'staff' && (page !== 'delivery' || canPerform('manageOrders', currentRole))"
+              v-if="!['staff', 'vouchers'].includes(page) && (page !== 'delivery' || canPerform('manageOrders', currentRole))"
               class="button button-primary"
               :disabled="page === 'returns' && !canPerform('approveReturn', currentRole)"
               @click="primaryAction"
@@ -1788,7 +1814,8 @@ function finishPageTransition() {
         <div v-if="apiWorkspaceLoading" class="api-loading" role="status">Đang tải dữ liệu từ backend…</div>
         <div v-else-if="apiWorkspaceError" class="api-error-banner" role="alert">{{ apiWorkspaceError }}</div>
 
-        <StaffPage v-if="page === 'staff'" />
+        <VouchersPage v-if="page === 'vouchers'" />
+        <StaffPage v-else-if="page === 'staff'" />
 
         <template v-else-if="page === 'overview'">
           <section class="stats-grid">
@@ -1878,7 +1905,7 @@ function finishPageTransition() {
             </article>
           </section>
           <section v-if="dataSource === 'api'" class="cost-overview-grid">
-            <article class="stat-card"><div class="stat-top"><span>Tiền nhập hàng · 7 ngày</span><PackagePlus :size="18" /></div><strong><AnimatedNumber :value="apiDashboard?.purchasingTotal || 0" :format="money" /></strong><p class="cost-caption">Theo giá đã ghi trên từng phiếu nhập.</p></article>
+            <article class="stat-card"><div class="stat-top"><span>Tiền nhập hàng · {{ parseInt(dashboardRange) }} ngày</span><PackagePlus :size="18" /></div><strong><AnimatedNumber :value="apiDashboard?.purchasingTotal || 0" :format="money" /></strong><p class="cost-caption">Theo giá đã ghi trên từng phiếu nhập.</p></article>
             <article class="stat-card"><div class="stat-top"><span>Giá trị tồn kho ước tính</span><Boxes :size="18" /></div><strong><AnimatedNumber :value="apiDashboard?.inventoryCostEstimate || 0" :format="money" /></strong><p class="cost-caption">Số lượng tồn × giá nhập gần nhất; không phải lợi nhuận.</p></article>
           </section>
           <p v-if="apiDashboard?.unpricedReceiptCount" class="cost-warning">Có {{ apiDashboard.unpricedReceiptCount }} phiếu nhập cũ chưa có giá trong kỳ; tổng tiền nhập chỉ tính các phiếu đã có giá.</p>
@@ -1890,17 +1917,11 @@ function finishPageTransition() {
                   <h2>Doanh thu</h2>
                   <p>Hiệu quả bán hàng theo thời gian</p>
                 </div>
-                <button
-                  class="select-button"
-                  @click="notify('Đang xem dữ liệu 7 ngày gần nhất')"
-                >
-                  7 ngày gần nhất <ChevronDown :size="15" />
-                </button>
               </div>
               <div class="chart-summary">
                 <strong>{{ money(salesTotal) }}</strong
                 ><span v-if="dataSource === 'demo'" class="trend-up"><ArrowUpRight :size="14" />12,8%</span
-                ><small>{{ dataSource === 'api' ? 'Doanh thu đã thanh toán · 7 ngày gần nhất' : 'so với kỳ trước' }}</small>
+                ><small>{{ dataSource === 'api' ? 'Doanh thu đã thanh toán' : 'so với kỳ trước' }}</small>
               </div>
               <div v-if="dataSource === 'demo'" class="chart-area">
                 <div class="chart-y-axis">
@@ -1966,14 +1987,7 @@ function finishPageTransition() {
                   </div>
                 </div>
               </div>
-              <div v-else class="live-revenue-chart">
-                <div class="muted-cell">{{ money(revenueChart.max) }}</div>
-                <svg viewBox="0 0 700 200" role="img" aria-label="Doanh thu thực tế theo ngày">
-                  <line x1="0" y1="180" x2="700" y2="180" stroke="#d9e0d8" />
-                  <polyline :points="revenueChart.points" fill="none" stroke="#1d6957" stroke-width="3" />
-                </svg>
-                <div class="chart-x-axis"><span v-for="label in revenueChart.labels" :key="label">{{ label }}</span></div>
-              </div>
+              <RevenueChart v-else v-model:range="dashboardRange" :days="apiDashboard?.dailyRevenue || []" :loading="dashboardLoading" />
             </article>
             <article v-if="dataSource === 'demo'" class="panel channel-panel">
               <div class="panel-heading">
@@ -2171,6 +2185,9 @@ function finishPageTransition() {
         <ReturnsPage
           v-else
           :returns="returns"
+          :status-filter="returnStatusFilter"
+          :busy="returnMutationBusy"
+          @update:status-filter="returnStatusFilter = $event"
           :filtered-returns="filteredReturns"
           :return-page="returnPage"
           :search="search"
@@ -2342,12 +2359,13 @@ function finishPageTransition() {
               </option>
             </select></label
           ><label class="form-label"
-            >Lý do đổi trả<textarea
+            >Lý do đổi trả<textarea required maxlength="500"
               v-model="form.reason"
               rows="3"
               placeholder="Mô tả vấn đề hoặc sản phẩm cần đổi"
-            ></textarea></label
-        ></template>
+            ></textarea></label>
+          <fieldset v-if="dataSource === 'api' && returnOrder" class="return-item-picker"><legend>Chọn sản phẩm và số lượng cần trả</legend><label v-for="item in returnOrder.items.filter(item => item.returnableQuantity > 0)" :key="item.orderItemId" class="form-label">{{ item.productName }} · có thể trả {{ item.returnableQuantity }}<input v-model.number="returnQuantities[item.orderItemId]" type="number" min="0" :max="item.returnableQuantity" step="1" placeholder="0" /></label></fieldset>
+        </template>
         <template v-else
           ><label class="form-label"
             >Sản phẩm

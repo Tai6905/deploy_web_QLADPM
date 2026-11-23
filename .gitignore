@@ -19,3 +19,6 @@ backend/application-local.properties
 backend/accounts.local.properties
 node_modules/
 dist/
+
+# Local Azure DevOps work item exports
+.azure-devops.local/

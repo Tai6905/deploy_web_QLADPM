@@ -11,6 +11,7 @@ import "./instruments.css";
 import "./cancellations.css";
 import "./auth.css";
 import "./experience.css";
+import "./workspace.css";
 import { installMotion } from "./motion";
 
 const router = createRouter({
@@ -42,11 +43,12 @@ const router = createRouter({
     { path: "/guide", component: App },
     { path: "/product/:id(\\d+)", component: App },
     { path: "/profile", component: App },
+    { path: "/chat", component: App },
     { path: "/purchases", component: App },
     { path: "/cancellations", component: App },
     { path: "/checkout", component: App },
     {
-      path: "/:page(overview|products|orders|inventory|delivery|receiving|returns|staff)",
+      path: "/:page(overview|products|orders|inventory|delivery|receiving|returns|staff|vouchers)",
       component: App,
     },
     { path: "/:pathMatch(.*)*", redirect: "/overview" },

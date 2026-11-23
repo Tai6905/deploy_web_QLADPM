@@ -30,6 +30,8 @@ class AuthHttpIntegrationTest {
 
     @BeforeEach void historySchema() {
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.ClassPathResource("support-chat-schema.sql")).execute(jdbc.getDataSource());
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                 new org.springframework.core.io.ClassPathResource("account-history-schema.sql")).execute(jdbc.getDataSource());
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                 new org.springframework.core.io.ClassPathResource("storefront-schema.sql")).execute(jdbc.getDataSource());
@@ -519,4 +521,76 @@ class AuthHttpIntegrationTest {
         assertEquals(404, request(customer, "/orders/reference/" + reference, "GET", null, null).statusCode());
         assertEquals(404, request(client(), "/orders/reference/" + reference, "GET", null, null).statusCode());
     }
+
+    String managedVoucher(String code, String status, int discount) throws Exception {
+        return json.writeValueAsString(java.util.Map.ofEntries(
+            java.util.Map.entry("code",code),java.util.Map.entry("title","Sprint 4 offer"),
+            java.util.Map.entry("discountType","PERCENTAGE"),java.util.Map.entry("discountValue",discount),
+            java.util.Map.entry("minOrderValue",0),java.util.Map.entry("maxUsagesTotal",10),java.util.Map.entry("maxUsagesPerUser",1),
+            java.util.Map.entry("validFrom",java.time.OffsetDateTime.now().minusHours(1).toString()),
+            java.util.Map.entry("validTo",java.time.OffsetDateTime.now().plusDays(1).toString()),java.util.Map.entry("status",status)));
+    }
+    @Test void voucherManagementIsOwnerOnlyAndValidatesDatesDiscountsDuplicatesAndUsedCodes() throws Exception {
+        var owner=user("SHOP_OWNER");var manager=client();login(manager,owner.getEmail());String token=csrf(manager);
+        String code="MANAGED-"+UUID.randomUUID();String input=managedVoucher(code,"ACTIVE",20);
+        assertEquals(403,request(manager,"/api/vouchers","POST",input,null).statusCode());
+        var created=request(manager,"/api/vouchers","POST",input,token);assertEquals(200,created.statusCode(),created.body());
+        long id=json.readTree(created.body()).get("id").asLong();
+        assertEquals(400,request(manager,"/api/vouchers","POST",managedVoucher("BAD-"+UUID.randomUUID(),"ACTIVE",101),token).statusCode());
+        assertEquals(409,request(manager,"/api/vouchers","POST",managedVoucher(code.toLowerCase(),"ACTIVE",10),token).statusCode());
+        var invalid=json.readTree(input).deepCopy();((tools.jackson.databind.node.ObjectNode)invalid).put("validTo","2000-01-01T00:00:00Z");
+        assertEquals(400,request(manager,"/api/vouchers/"+id,"PUT",json.writeValueAsString(invalid),token).statusCode());
+        assertEquals(401,request(client(),"/api/vouchers","GET",null,null).statusCode());
+        for(String role:new String[]{"CUSTOMER","SALES_STAFF","WAREHOUSE"}) {
+            var actor=user(role);var browser=client();login(browser,actor.getEmail());
+            assertEquals(403,request(browser,"/api/vouchers","GET",null,null).statusCode());
+            assertEquals(403,request(browser,"/api/vouchers/"+id,"PUT",input,csrf(browser)).statusCode());
+        }
+        jdbc.update("UPDATE vouchers SET current_usage_count=1 WHERE id=?",id);
+        assertEquals(409,request(manager,"/api/vouchers/"+id,"PUT",managedVoucher("RENAMED-"+UUID.randomUUID(),"ACTIVE",20),token).statusCode());
+        assertEquals(200,request(manager,"/api/vouchers/"+id,"PUT",managedVoucher(code,"INACTIVE",20),token).statusCode());
+        assertEquals("INACTIVE",jdbc.queryForObject("SELECT status FROM vouchers WHERE id=?",String.class,id));
+    }
+    @Test void ownerVoucherIsImmediatelyUsableAtCheckoutAndDisablingItBlocksNewQuotes() throws Exception {
+        var owner=user("SHOP_OWNER");var manager=client();login(manager,owner.getEmail());
+        String code="CHECKOUT-"+UUID.randomUUID();
+        var created=request(manager,"/api/vouchers","POST",managedVoucher(code,"ACTIVE",20),csrf(manager));
+        assertEquals(200,created.statusCode(),created.body());long voucher=json.readTree(created.body()).get("id").asLong();
+        long product=checkoutProduct();var buyer=user("CUSTOMER");var browser=client();login(browser,buyer.getEmail());
+        String quote=json.writeValueAsString(java.util.Map.of("items",java.util.List.of(java.util.Map.of("productId",product,"quantity",2)),"voucherCode",code));
+        var response=request(browser,"/api/checkout/quote","POST",quote,csrf(browser));assertEquals(200,response.statusCode(),response.body());
+        assertEquals(40000,json.readTree(response.body()).get("totalAmount").asLong());
+        assertEquals(200,request(manager,"/api/vouchers/"+voucher,"PUT",managedVoucher(code,"INACTIVE",20),csrf(manager)).statusCode());
+        assertEquals(400,request(browser,"/api/checkout/quote","POST",quote,csrf(browser)).statusCode());
+    }
+    @Test void chatIsPrivatePersistsRepliesAndSupportsOlderAndIncrementalMessageCursors() throws Exception {
+        var buyer=user("CUSTOMER");var customer=client();login(customer,buyer.getEmail());String token=csrf(customer);
+        var created=request(customer,"/api/chat/rooms","POST","{\"subject\":\"Order support\"}",token);
+        assertEquals(200,created.statusCode(),created.body());long room=json.readTree(created.body()).get("id").asLong();
+        var repeated=request(customer,"/api/chat/rooms","POST","{\"subject\":\"Another click\"}",token);
+        assertEquals(room,json.readTree(repeated.body()).get("id").asLong());
+        String path="/api/chat/rooms/"+room+"/messages";
+        assertEquals(403,request(customer,path,"POST","{\"body\":\"hello\"}",null).statusCode());
+        assertEquals(400,request(customer,path,"POST","{\"body\":\"   \"}",token).statusCode());
+        for(int index=0;index<105;index++) jdbc.update("INSERT INTO support_messages(room_id,sender_id,body) VALUES(?,?,?)",room,buyer.getId(),"Message "+index);
+        var allIds=jdbc.queryForList("SELECT id FROM support_messages WHERE room_id=? ORDER BY id",Long.class,room);
+        var latest=json.readTree(request(customer,path,"GET",null,null).body());assertEquals(100,latest.size());
+        assertEquals(allIds.get(5).longValue(),latest.get(0).get("id").asLong());
+        var older=json.readTree(request(customer,path+"?beforeId="+allIds.get(5),"GET",null,null).body());assertEquals(5,older.size());
+        var incremental=json.readTree(request(customer,path+"?afterId="+allIds.get(102),"GET",null,null).body());assertEquals(2,incremental.size());
+        assertEquals(400,request(customer,path+"?afterId=1&beforeId=2","GET",null,null).statusCode());
+        var agent=user("SALES_STAFF");var staff=client();login(staff,agent.getEmail());
+        var reply=request(staff,path,"POST","{\"body\":\"  We can help  \"}",csrf(staff));assertEquals(200,reply.statusCode(),reply.body());
+        assertEquals("We can help",json.readTree(reply.body()).get("body").asText());
+        assertEquals(agent.getId().longValue(),json.readTree(reply.body()).get("senderId").asLong());
+        var inbox=json.readTree(request(customer,"/api/chat/rooms","GET",null,null).body());assertEquals("We can help",inbox.get(0).get("lastMessage").asText());
+        var stranger=user("CUSTOMER");var other=client();login(other,stranger.getEmail());
+        assertEquals(0,json.readTree(request(other,"/api/chat/rooms","GET",null,null).body()).size());
+        assertEquals(403,request(other,path,"GET",null,null).statusCode());
+        assertEquals(403,request(other,path,"POST","{\"body\":\"intrusion\"}",csrf(other)).statusCode());
+        var warehouse=user("WAREHOUSE");var warehouseClient=client();login(warehouseClient,warehouse.getEmail());
+        assertEquals(403,request(warehouseClient,"/api/chat/rooms","GET",null,null).statusCode());
+        assertEquals(401,request(client(),path,"GET",null,null).statusCode());
+    }
+
 }

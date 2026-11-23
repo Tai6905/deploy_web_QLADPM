@@ -96,3 +96,22 @@ Files under `db/migrations/` use purpose-only names such as
 `DatabaseSchemaInitializer` controls dependency order, and the `schema_migrations` table records
 which scripts have already run. This keeps database filenames focused on what they create instead
 of exposing an implementation version prefix.
+
+## Sprint UI task review
+
+The review follows the ten task titles supplied from Azure DevOps; the screenshot does not include full acceptance criteria.
+
+| Task | Implementation and improvements |
+| --- | --- |
+| 134 — Voucher form | Owner-only `/vouchers`, create/edit/pause, date and numeric validation, usage limits; shared voucher data with checkout. |
+| 130 — Chat Room | `/chat` for customers, owners and sales staff; persisted private rooms/messages, incremental refresh every 5 seconds while visible, older-message paging and retryable drafts. |
+| 126 — Returns | Status/search filters, expandable product/quantity details, partial quantities, explicit approval/restock decisions and duplicate-submit protection. |
+| 122 — Orders & Profile | Trimmed profile validation, disabled fields during saves, no stale order actions while switching detail and partial-return validation. |
+| 113 — Charts | API-backed 7/30/90-day selection, daily values on focus/hover, accessible data table and zero-revenue state; protects against stale range responses. |
+| 108 — User Management | Validated employee roles/names/password byte lengths, guarded editor during saves and recovery when a result page disappears. |
+| 103 — Reviews | Independent loading/error/retry, pagination loading guards and product-generation checks when saving. Existing verified-purchase eligibility remains server-enforced. |
+| 98 — Order Timeline | Current-step semantics, timestamped history and existing ownership/role checks verified by account-history integration tests. |
+| 93 — Filters | Clearing optional price inputs removes the filter correctly; existing category/specification/stock/rating filters and pagination regressions retained. |
+| 88 — Search | Whitespace normalization, immediate Enter submission and keeping the overview search term when opening orders. Existing stale-response protection retained. |
+
+`db/migrations/create_support_chat.sql` adds only support room/message tables and indexes. Review this script before starting the backend against the shared database; the ordered initializer applies it on the next startup. Voucher management uses the existing voucher schema. No online database migration or hosted deployment was performed during this review. Browser visual QA was unavailable because the browser host was disconnected; automated frontend and isolated H2 HTTP tests cover the behavior.

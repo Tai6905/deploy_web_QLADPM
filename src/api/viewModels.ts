@@ -110,6 +110,9 @@ export function toReturnView(item: ApiReturnRequest): ReturnRequest {
           : "Đã từ chối";
   return {
     id: `RT-${item.id}`,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    items: item.items,
     apiId: item.id,
     order: `SF-${item.orderId}`,
     orderId: item.orderId,

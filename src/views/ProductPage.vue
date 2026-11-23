@@ -13,6 +13,7 @@ const props = defineProps<{ productId: number; cartQuantity: number }>();
 const emit = defineEmits<{ add: [product: Product, quantity: number] }>();
 const detail = ref<ProductDetail | null>(null), reviews = ref<ApiPage<ProductReview> | null>(null), eligibility = ref<ReviewEligibility | null>(null);
 const loading = ref(false), saving = ref(false), error = ref(""), success = ref(""), selectedImage = ref(0), zoom = ref(false), quantity = ref(1), reviewPage = ref(0);
+const reviewLoading = ref(false), reviewError = ref('');
 const reviewForm = reactive({ rating: 5, comment: "" });
 const editing = ref(false), savingContent = ref(false);
 const contentForm = reactive({ description: '', usageInstructions: '', imageUrls: '' });
@@ -64,27 +65,31 @@ async function load() {
     const result = await shopflowApi.getProduct(props.productId);
     if (id !== requestId) return;
     detail.value = result;
-    await loadReviews();
+    const reviewLoad = loadReviews().catch(cause => { if (id === requestId) reviewError.value = cause instanceof Error ? cause.message : 'Không tải được đánh giá.'; });
     if (currentUser.value) {
       const permission = await shopflowApi.getReviewEligibility(props.productId);
       if (id !== requestId) return;
       eligibility.value = permission;
       reviewForm.rating = permission.myReview?.rating || 5; reviewForm.comment = permission.myReview?.comment || "";
     }
+    await reviewLoad;
   } catch (cause) { if (id === requestId) error.value = cause instanceof Error ? cause.message : 'Không tải được sản phẩm.'; }
   finally { if (id === requestId) loading.value = false; }
 }
 async function loadReviews(page = 0) {
   const id = ++reviewRequestId;
-  const result = await shopflowApi.getReviews(props.productId, page);
-  if (id !== reviewRequestId) return;
-  reviews.value = result; reviewPage.value = page;
+  reviewLoading.value = true; reviewError.value = '';
+  try {
+    const result = await shopflowApi.getReviews(props.productId, page);
+    if (id !== reviewRequestId) return;
+    reviews.value = result; reviewPage.value = page;
+  } finally { if (id === reviewRequestId) reviewLoading.value = false; }
 }
 async function changeReviewPage(page: number) {
-  try { await loadReviews(page); } catch (cause) { error.value = cause instanceof Error ? cause.message : 'Không tải được đánh giá.'; }
+  if (reviewLoading.value) return; try { await loadReviews(page); } catch (cause) { reviewError.value = cause instanceof Error ? cause.message : 'Không tải được đánh giá.'; }
 }
 async function submitReview() {
-  if (saving.value) return;
+  if (saving.value || !eligibility.value?.canReview || !reviewForm.comment.trim() || !Number.isInteger(reviewForm.rating) || reviewForm.rating < 1 || reviewForm.rating > 5) return;
   saving.value = true; error.value = "";
   const productId = props.productId, generation = requestId;
   try {
@@ -93,7 +98,7 @@ async function submitReview() {
     success.value = 'Đã lưu đánh giá của bạn. Cảm ơn bạn đã chia sẻ!';
     const id = productId;
     const [product, permission] = await Promise.all([shopflowApi.getProduct(id), shopflowApi.getReviewEligibility(id)]);
-    if (id !== props.productId) return;
+    if (generation !== requestId || id !== props.productId) return;
     detail.value = product; eligibility.value = permission; await loadReviews();
   } catch (cause) { if (generation === requestId) error.value = cause instanceof Error ? cause.message : 'Không gửi được đánh giá.'; }
   finally { saving.value = false; }
@@ -144,7 +149,8 @@ onUnmounted(() => { ++requestId; ++reviewRequestId; if (zoom.value) document.bod
       <section v-if="detail" class="product-information-grid"><article v-reveal class="story-card"><span>THÔNG TIN SẢN PHẨM</span><h2>Âm thanh cho đam mê của bạn</h2><p class="preserve-lines">{{ detail.description || 'Chưa có mô tả chi tiết. Vui lòng xem lại sau khi cửa hàng cập nhật.' }}</p><dl><dt>Thương hiệu cửa hàng</dt><dd>ShopFlow</dd><dt>Mã sản phẩm</dt><dd>{{ detail.sku }}</dd><dt>Danh mục</dt><dd>{{ detail.categoryName }}</dd></dl></article><article v-reveal="1" class="story-card"><span>SỬ DỤNG & BẢO QUẢN</span><h2>Bảo quản nhạc cụ đúng cách</h2><p class="preserve-lines">{{ detail.usageInstructions || 'Cửa hàng chưa cập nhật hướng dẫn riêng cho sản phẩm này. Hãy làm theo nhãn và hướng dẫn của nhà sản xuất trước khi dùng.' }}</p><RouterLink to="/guide" class="text-link">Xem cẩm nang mua sắm →</RouterLink></article></section>
       <section v-if="detail" class="story-card product-specifications"><span class="auth-kicker">THÔNG SỐ KỸ THUẬT</span><h2>{{ instrument?.label || 'Thông số nhạc cụ' }}</h2><dl v-if="instrument"><template v-for="field in instrument.fields" :key="field.key"><dt>{{ field.label }}</dt><dd>{{ specificationLabel(field.key, specifications[field.key]) }}</dd></template></dl><p v-else>Thông số đang được cửa hàng cập nhật.</p><RouterLink to="/compare" class="text-link">Mở bảng so sánh →</RouterLink></section>
       <section v-if="detail" id="reviews" class="product-reviews-section"><div class="account-section-heading"><div><span class="auth-kicker">TRẢI NGHIỆM THẬT</span><h2>Khách hàng nói gì?</h2></div><strong>{{ detail.reviewCount ? `${detail.averageRating.toFixed(1)} / 5` : 'Chưa có đánh giá' }}</strong></div>
-        <div class="reviews-layout"><div><article v-for="review in reviews?.items || []" :key="review.id" class="review-card"><div><strong>{{ review.displayName }}</strong><span class="review-stars" :aria-label="`${review.rating} trên 5 sao`">{{ '★'.repeat(review.rating) }}{{ '☆'.repeat(5 - review.rating) }}</span></div><small>✓ Đã mua và nhận hàng · {{ new Date(review.updatedAt).toLocaleDateString('vi-VN') }}</small><p class="preserve-lines">{{ review.comment }}</p></article><p v-if="reviews && !reviews.totalItems" class="empty-state">Sản phẩm chưa có đánh giá. Trải nghiệm của bạn sẽ giúp người mua sau chọn dễ hơn.</p><div v-if="(reviews?.totalPages || 0) > 1" class="account-actions"><button class="button button-outline" :disabled="reviewPage === 0" @click="changeReviewPage(reviewPage - 1)"><ChevronLeft :size="15" />Trước</button><span>Trang {{ reviewPage + 1 }} / {{ reviews?.totalPages }}</span><button class="button button-outline" :disabled="reviewPage + 1 >= (reviews?.totalPages || 0)" @click="changeReviewPage(reviewPage + 1)">Sau<ChevronRight :size="15" /></button></div></div>
+        <p v-if="reviewLoading" role="status">Đang tải đánh giá…</p><p v-if="reviewError" class="form-error" role="alert">{{ reviewError }} <button class="text-link" :disabled="reviewLoading" @click="changeReviewPage(reviewPage)">Thử lại</button></p>
+        <div class="reviews-layout"><div><article v-for="review in reviews?.items || []" :key="review.id" class="review-card"><div><strong>{{ review.displayName }}</strong><span class="review-stars" :aria-label="`${review.rating} trên 5 sao`">{{ '★'.repeat(review.rating) }}{{ '☆'.repeat(5 - review.rating) }}</span></div><small>✓ Đã mua và nhận hàng · {{ new Date(review.updatedAt).toLocaleDateString('vi-VN') }}</small><p class="preserve-lines">{{ review.comment }}</p></article><p v-if="reviews && !reviews.totalItems" class="empty-state">Sản phẩm chưa có đánh giá. Trải nghiệm của bạn sẽ giúp người mua sau chọn dễ hơn.</p><div v-if="(reviews?.totalPages || 0) > 1" class="account-actions"><button class="button button-outline" :disabled="reviewLoading || reviewPage === 0" @click="changeReviewPage(reviewPage - 1)"><ChevronLeft :size="15" />Trước</button><span>Trang {{ reviewPage + 1 }} / {{ reviews?.totalPages }}</span><button class="button button-outline" :disabled="reviewLoading || reviewPage + 1 >= (reviews?.totalPages || 0)" @click="changeReviewPage(reviewPage + 1)">Sau<ChevronRight :size="15" /></button></div></div>
           <form v-if="eligibility?.canReview" class="review-form story-card" @submit.prevent="submitReview"><h3>{{ eligibility.myReview ? 'Cập nhật đánh giá' : 'Viết đánh giá của bạn' }}</h3><fieldset><legend>Mức độ hài lòng</legend><label v-for="star in 5" :key="star" class="rating-choice"><input v-model.number="reviewForm.rating" type="radio" name="rating" :value="star" :aria-label="`${star} sao`" /><span :class="{ chosen: star <= reviewForm.rating }">★</span></label></fieldset><label class="form-label">Chia sẻ trải nghiệm<textarea v-model="reviewForm.comment" required minlength="1" maxlength="2000" rows="5" placeholder="Bạn thấy sản phẩm thế nào khi sử dụng?" /></label><button class="button button-primary" :disabled="saving || !reviewForm.comment.trim()">{{ saving ? 'Đang gửi…' : 'Lưu đánh giá' }}</button></form>
           <aside v-else class="story-card"><h3>Chia sẻ sau khi trải nghiệm</h3><p>{{ eligibility?.reason || 'Đăng nhập và mua sản phẩm để chia sẻ đánh giá sau khi nhận hàng.' }}</p><RouterLink v-if="!currentUser" :to="{ path: '/login', query: { redirect: `/product/${productId}` } }" class="button button-outline">Đăng nhập</RouterLink><RouterLink v-else to="/purchases" class="button button-outline">Xem đơn mua</RouterLink></aside>
         </div>

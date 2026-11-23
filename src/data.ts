@@ -37,6 +37,9 @@ export type Order = {
 };
 
 export type ReturnRequest = {
+  createdAt?: string;
+  updatedAt?: string;
+  items?: Array<{ orderItemId: number; productName: string; quantity: number }>;
   id: string;
   apiId?: number;
   orderId?: number;

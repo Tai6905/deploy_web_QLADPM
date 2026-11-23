@@ -78,3 +78,53 @@ test('instrument filters reach the catalog API and clear with the other storefro
   app.resetStoreFilters();
   assert.deepEqual(app.instrumentFilters.value, {});
 });
+
+
+test('clearing either price input removes that API filter instead of invalidating the catalog', async () => {
+  let query;
+  const { app, watches } = workspace({ getProducts: async input => { query = input; return { items: [], totalPages: 0 }; }, getCategories: async () => ({ items: [] }) });
+  app.minPriceFilter.value = ''; app.maxPriceFilter.value = '';
+  const loader = watches.find(([sources]) => Array.isArray(sources) && sources.length === 11)[1];
+  await loader(['customer']);
+  assert.equal(app.filterError.value, ''); assert.equal(query.minPrice, undefined); assert.equal(query.maxPrice, undefined);
+});
+test('return filtering matches item descriptions and status before pagination', () => {
+  const { app } = workspace({});
+  app.returns.value = [
+    { id: 'RT-1', order: 'SF-1', customer: 'A', reason: 'Wrong size', status: 'Chờ xử lý', items: [{ productName: 'Violin' }] },
+    { id: 'RT-2', order: 'SF-2', customer: 'B', reason: 'Violin damaged', status: 'Đã từ chối' },
+  ];
+  app.search.value = 'violin'; app.returnStatusFilter.value = 'Chờ xử lý';
+  assert.deepEqual(app.matchingReturns.value.map(item => item.id), ['RT-1']);
+});
+
+
+test('owner return creation sends only selected line quantities instead of returning the whole order', async () => {
+  let payload;
+  const { app } = workspace({ createReturn: async input => { payload = input; }, getReturns: async () => [], getReturnableOrders: async () => [] });
+  app.apiReturnableOrders.value = [{ orderId: 10, items: [
+    { orderItemId: 1, returnableQuantity: 3 }, { orderItemId: 2, returnableQuantity: 2 },
+  ] }];
+  app.modalKind.value = 'return'; app.form.orderId = '10'; app.form.reason = ' Wrong item ';
+  app.returnQuantities[1] = 1; app.returnQuantities[2] = 0;
+  await app.submitModal();
+  assert.deepEqual(payload, { orderId: 10, reason: 'Wrong item', items: [{ orderItemId: 1, quantity: 1 }] });
+});
+test('return approval blocks duplicate submissions and preserves a non-restockable decision', async () => {
+  let resolve; const calls = [];
+  const { app } = workspace({ updateReturn: (...args) => { calls.push(args); return new Promise(done => { resolve = done; }); }, getReturns: async () => [], getReturnableOrders: async () => [] });
+  const request = { id: 'RT-1', apiId: 1, status: 'Chờ xử lý' };
+  const first = app.setReturnStatus(request, 'Đã chấp nhận', false);
+  await app.setReturnStatus(request, 'Đã chấp nhận', false);
+  assert.deepEqual(calls, [[1, 'APPROVED', false]]);
+  resolve({}); await first; assert.equal(app.returnMutationBusy.value, false);
+});
+test('a delayed dashboard response cannot replace a more recently selected range', async () => {
+  const pending = [];
+  const { app, route } = workspace({ getDashboard: range => new Promise(resolve => pending.push({ range, resolve })) });
+  route.path = '/overview';
+  const first = app.loadDashboardSummary(); app.dashboardRange.value = '30d'; const second = app.loadDashboardSummary();
+  pending[1].resolve({ range: '30d', revenue: 30 }); await second;
+  pending[0].resolve({ range: '7d', revenue: 7 }); await first;
+  assert.equal(app.apiDashboard.value.range, '30d'); assert.equal(app.apiDashboard.value.revenue, 30);
+});

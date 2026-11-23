@@ -33,7 +33,8 @@ public class DatabaseSchemaInitializer implements ApplicationRunner {
             "enhance_storefront_and_receiving.sql",
             "add_checkout_addresses_and_vouchers.sql",
             "add_instrument_specifications.sql",
-            "add_order_cancellations.sql");
+            "add_order_cancellations.sql",
+            "create_support_chat.sql");
 
     private final DataSource dataSource;
 
