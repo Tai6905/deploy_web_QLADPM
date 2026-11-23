@@ -19,7 +19,7 @@ Frontend chạy trên Vercel, backend Spring Boot chạy trên Railway, PostgreS
 | `DB_USERNAME` | `avnadmin` |
 | `DB_PASSWORD` | Mật khẩu Aiven bạn đang dùng, nhập trực tiếp tại Railway |
 
-Không đặt mật khẩu database trong biến `VITE_*`. Không cần tạo database khác hoặc tạo lại bốn tài khoản: chúng đã có trên Aiven. Profile `production` được bật bằng lệnh chạy và dùng cổng `PORT` Railway cấp; nó không tự áp dụng migration lên database hiện có.
+Không đặt mật khẩu database trong biến `VITE_*`. Không cần tạo database khác hoặc tạo lại bốn tài khoản: chúng đã có trên Aiven. Profile `production` được bật bằng lệnh chạy và dùng cổng `PORT` Railway cấp; nó chỉ tự áp dụng migration bổ sung `create_support_chat.sql` (hai bảng Chat và các index). Các migration nghiệp vụ cũ không được chạy lại.
 
 Bản nâng cấp ShopFlow cần migration thứ 10: `enhance_storefront_and_receiving.sql` cho giá nhập, hướng dẫn sử dụng và đánh giá. Áp dụng bằng công cụ schema initializer trước khi deploy backend mới; xem [cách sử dụng và cập nhật storefront](storefront-upgrade.md). Không xóa hoặc tạo lại database.
 
@@ -160,3 +160,16 @@ node backend/tools/VerifyRoleAccess.mjs
 Chỉ xác nhận triển khai thành công sau khi các bước kiểm tra trên domain thật đều đạt. Các cấu hình trong repo đã được chuẩn bị; chúng chưa tự tạo project hay deploy lên tài khoản cloud của bạn.
 
 Tài liệu chính thức: [Railway Spring Boot](https://docs.railway.com/guides/spring-boot), [Railpack Java](https://railpack.com/languages/java/), [Vercel Vite](https://vercel.com/docs/frameworks/frontend/vite), [Vercel rewrites](https://vercel.com/docs/routing/rewrites).
+
+
+## Sửa lỗi Chat trả 404
+
+Giao diện gọi `/backend/api/chat/rooms`; proxy Vercel chuyển tiếp tới `/api/chat/rooms` trên Railway. Nếu đăng nhập thành công nhưng Chat trả 404, kiểm tra `/backend/v3/api-docs`: phải có `/api/chat/rooms` và `/api/chat/rooms/{id}/messages`, mỗi đường dẫn có GET và POST. Nếu thiếu, backend đang chạy bản cũ dù frontend đã được cập nhật.
+
+1. Railway → service backend → Settings → Source: chọn repository `Tai6905/deploy_web_QLADPM`, branch `main`, Root Directory `/`.
+2. Deploy commit chứa `ChatController.java` và bản sửa production schema, dùng cấu hình build/start trong `railpack.json` và `railway.json`. Chỉ Redeploy một deployment cũ sẽ vẫn dùng mã nguồn cũ; chọn Deploy Latest Commit.
+3. Production chạy duy nhất `create_support_chat.sql` trong một transaction và ghi nhận vào `schema_migrations`. Script chỉ tạo thêm bảng/index khi thiếu, giữ nguyên tài khoản, đơn hàng và nội dung Chat đang có. Không đặt `APP_SCHEMA_INITIALIZER_SCRIPTS` rỗng vì rỗng nghĩa là toàn bộ danh sách migration cho môi trường mới; bỏ biến ghi đè để dùng giá trị trong profile production.
+4. Deploy frontend có bản sửa font, rồi chạy `node scripts/check-deployment.mjs https://deploy-web-qladpm.vercel.app` để kiểm tra session, proxy và các API Chat trên bản thực tế.
+5. Đăng nhập bằng khách hàng và nhân viên bán hàng trên hai cửa sổ trình duyệt. Khách mở cuộc trò chuyện, hai bên gửi tin nhắn, tải lại trang và kiểm tra lịch sử vẫn còn. Nhân viên kho và khách khác không được truy cập phòng riêng.
+
+Kiểm tra tự động công khai không yêu cầu mật khẩu, không tạo tài khoản hay ghi tin nhắn; kiểm tra chat có đăng nhập được bao phủ bởi HTTP integration test với H2. Việc frontend build thành công hoặc session trả 200 chưa đủ chứng minh backend có API Chat.

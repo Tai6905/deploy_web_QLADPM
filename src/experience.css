@@ -22,7 +22,7 @@ button, input, select, textarea { font-family: inherit; }
 .storefront-hero::after { display: none; }
 .hero-copy > .auth-kicker { display: flex; align-items: center; gap: 9px; letter-spacing: 2px; font-size: 9px; color: #c8d7ba; }
 .hero-copy h1 { font-size: clamp(34px, 3.8vw, 56px); font-weight: 500; line-height: 1.25; letter-spacing: -1.8px; margin: 22px 0; max-width: 680px; }
-.hero-copy h1 em { color: #dbe8ac; font-family: Georgia, serif; font-weight: 400; }
+.hero-copy h1 em { color: #dbe8ac; font-family: 'Be Vietnam Pro', sans-serif; font-style: italic; font-weight: 500; letter-spacing: -.035em; }
 .hero-copy p { font-size: 13px; color: #c2d0c2; max-width: 360px; }
 .hero-actions { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; margin-top: 30px; }
 .hero-explore { background: #d9e8ae; color: #25422c; border: 0; border-radius: 12px; padding: 15px 20px; font-size: 12px; margin: 0; min-height: 48px; }

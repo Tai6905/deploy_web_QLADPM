@@ -5,6 +5,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Arrays;
+import org.springframework.beans.factory.annotation.Value;
 import javax.sql.DataSource;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -37,9 +39,22 @@ public class DatabaseSchemaInitializer implements ApplicationRunner {
             "create_support_chat.sql");
 
     private final DataSource dataSource;
+    private final List<String> scripts;
 
-    public DatabaseSchemaInitializer(DataSource dataSource) {
+    public DatabaseSchemaInitializer(DataSource dataSource,
+            @Value("${app.schema.initializer.scripts:}") String configuredScripts) {
         this.dataSource = dataSource;
+        if (configuredScripts.isBlank()) {
+            this.scripts = SCHEMA_SCRIPTS;
+        } else {
+            List<String> requested = Arrays.stream(configuredScripts.split(","))
+                    .map(String::trim).filter(name -> !name.isEmpty()).toList();
+            if (requested.isEmpty() || !SCHEMA_SCRIPTS.containsAll(requested)) {
+                throw new IllegalArgumentException("Unknown schema initializer script: " + configuredScripts);
+            }
+            // Keep dependency order even when the configured subset is in a different order.
+            this.scripts = SCHEMA_SCRIPTS.stream().filter(requested::contains).toList();
+        }
     }
 
     @Override
@@ -100,7 +115,7 @@ public class DatabaseSchemaInitializer implements ApplicationRunner {
     }
 
     private void applyPendingScripts(Connection connection) throws Exception {
-        for (String scriptName : SCHEMA_SCRIPTS) {
+        for (String scriptName : scripts) {
             if (isApplied(connection, scriptName)) {
                 continue;
             }

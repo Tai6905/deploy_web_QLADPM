@@ -30,7 +30,7 @@ class AuthHttpIntegrationTest {
 
     @BeforeEach void historySchema() {
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
-                new org.springframework.core.io.ClassPathResource("support-chat-schema.sql")).execute(jdbc.getDataSource());
+                new org.springframework.core.io.ClassPathResource("db/migration/create_support_chat.sql")).execute(jdbc.getDataSource());
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                 new org.springframework.core.io.ClassPathResource("account-history-schema.sql")).execute(jdbc.getDataSource());
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
@@ -563,6 +563,17 @@ class AuthHttpIntegrationTest {
         assertEquals(200,request(manager,"/api/vouchers/"+voucher,"PUT",managedVoucher(code,"INACTIVE",20),csrf(manager)).statusCode());
         assertEquals(400,request(browser,"/api/checkout/quote","POST",quote,csrf(browser)).statusCode());
     }
+    @Test void deployedApiContractIncludesChatRoutes() throws Exception {
+        var response = request(client(), "/v3/api-docs", "GET", null, null);
+        assertEquals(200, response.statusCode());
+        var paths = json.readTree(response.body()).get("paths");
+        for (String path : java.util.List.of("/api/chat/rooms", "/api/chat/rooms/{id}/messages")) {
+            assertTrue(paths.has(path), "Missing deployed endpoint: " + path);
+            assertTrue(paths.get(path).has("get"));
+            assertTrue(paths.get(path).has("post"));
+        }
+    }
+
     @Test void chatIsPrivatePersistsRepliesAndSupportsOlderAndIncrementalMessageCursors() throws Exception {
         var buyer=user("CUSTOMER");var customer=client();login(customer,buyer.getEmail());String token=csrf(customer);
         var created=request(customer,"/api/chat/rooms","POST","{\"subject\":\"Order support\"}",token);
