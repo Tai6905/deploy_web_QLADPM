@@ -209,7 +209,7 @@ export type DashboardSummary = {
   purchasingTotal: number;
   inventoryCostEstimate: number;
   unpricedReceiptCount: number;
-  range: "7d" | "30d" | "90d";
+  range: "7d" | "30d" | "90d" | "1y" | "5y";
   revenue: number;
   orderCount: number;
   lowStockCount: number;

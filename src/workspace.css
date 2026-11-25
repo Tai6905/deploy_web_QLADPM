@@ -74,3 +74,17 @@
  .chat-layout { grid-template-columns: 1fr; }.chat-inbox { border-right: 0; border-bottom: 1px solid #dfe7e1; max-height: 260px; }.chat-messages { height: 380px; }.chat-message { max-width: 94%; }.chat-composer { grid-template-columns: 1fr; }.chat-composer .button { justify-content: center; }.chat-welcome { padding: 28px 18px; }
  .chat-page .account-content { padding: 20px 12px; }.return-actions { flex-wrap: wrap; }.return-decision .account-actions { flex-wrap: wrap; }
 }
+
+.revenue-controls { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-top: 20px; }
+.revenue-controls > label { display: grid; gap: 8px; color: #526b5b; font-size: .9rem; flex: 1; min-width: 150px; }
+.revenue-controls select { padding: 10px 12px; border: 1px solid #c6d6ca; border-radius: 8px; color: #284737; background: white; font: inherit; min-height: 42px; }
+.revenue-export-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.revenue-export-actions .button { font-size: .875rem; min-height: 42px; }
+.revenue-controls :is(select,button):focus-visible { outline: 2px solid #276f55; outline-offset: 3px; }
+.revenue-definition { color: #526b5b; font-size: .875rem; line-height: 1.6; }
+.revenue-canvas { position: relative; width: 100%; height: 300px; margin-block: 16px; }
+.revenue-period-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.revenue-period-summary strong { font-size: 1.25rem; color: #1d6957; }
+.revenue-period-summary span { font-size: .875rem; color: #526b5b; }
+.revenue-data tfoot { background: #f0f6f2; font-weight: 700; }
+@media(max-width:640px) { .revenue-canvas { height: 250px; }.revenue-export-actions { width: 100%; }.revenue-export-actions .button { flex: 1; justify-content: center; } }

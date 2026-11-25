@@ -107,11 +107,19 @@ The review follows the ten task titles supplied from Azure DevOps; the screensho
 | 130 — Chat Room | `/chat` for customers, owners and sales staff; persisted private rooms/messages, incremental refresh every 5 seconds while visible, older-message paging and retryable drafts. |
 | 126 — Returns | Status/search filters, expandable product/quantity details, partial quantities, explicit approval/restock decisions and duplicate-submit protection. |
 | 122 — Orders & Profile | Trimmed profile validation, disabled fields during saves, no stale order actions while switching detail and partial-return validation. |
-| 113 — Charts | API-backed 7/30/90-day selection, daily values on focus/hover, accessible data table and zero-revenue state; protects against stale range responses. |
+| 113 — Charts | Chart.js day/week/month/year aggregation, bounded 7/30/90-day/12-month/5-year windows, matching Excel/CSV exports, accessible data table and stale-response protection. |
 | 108 — User Management | Validated employee roles/names/password byte lengths, guarded editor during saves and recovery when a result page disappears. |
 | 103 — Reviews | Independent loading/error/retry, pagination loading guards and product-generation checks when saving. Existing verified-purchase eligibility remains server-enforced. |
 | 98 — Order Timeline | Current-step semantics, timestamped history and existing ownership/role checks verified by account-history integration tests. |
 | 93 — Filters | Clearing optional price inputs removes the filter correctly; existing category/specification/stock/rating filters and pagination regressions retained. |
 | 88 — Search | Whitespace normalization, immediate Enter submission and keeping the overview search term when opening orders. Existing stale-response protection retained. |
 
-`db/migrations/create_support_chat.sql` adds only support room/message tables and indexes. Review this script before starting the backend against the shared database; the ordered initializer applies it on the next startup. Voucher management uses the existing voucher schema. No online database migration or hosted deployment was performed during this review. Browser visual QA was unavailable because the browser host was disconnected; automated frontend and isolated H2 HTTP tests cover the behavior.
+`db/migrations/create_support_chat.sql` adds only support room/message tables and indexes. The production profile runs only this additive, idempotent migration and records it in `schema_migrations`; older business migrations stay excluded. Local development retains the full ordered initializer. Voucher management uses the existing voucher schema. No online database migration or hosted deployment was performed during this review. Browser visual QA was unavailable because the browser host was disconnected; automated frontend and isolated H2 HTTP tests cover the behavior.
+
+## Revenue reporting and exports
+
+The API dashboard uses Chart.js for interactive revenue charts and ExcelJS for `.xlsx` exports. Open **Tổng quan → Doanh thu**, select **Mốc thời gian** (Ngày/Tuần/Tháng/Năm), then adjust **Khoảng báo cáo** if needed. Weekly periods start on Monday; monthly and yearly periods use the calendar in Vietnam. The 12-month range includes the current month plus the previous 11 months, and the 5-year range includes the current year plus the previous four years. Missing days/periods appear as zero; the current period is partial.
+
+**Xuất Excel** and **Xuất CSV** export the same grouped data shown by the chart, including actual start/end dates, the revenue definition and a total. XLSX amounts are numeric VND cells with a SUM total; CSV uses UTF-8 BOM and CRLF for Excel compatibility. Exports are disabled while loading, for empty data, or when the displayed API range no longer matches the selected range. The report counts orders currently marked PAID, grouped by their creation date; it is not a payment-date cash-flow report. Dashboard access remains owner-only. No database migration is required.
+
+Chart.js and ExcelJS are loaded on demand. The ExcelJS dependency uses a scoped uuid 11.1.1 override, with workbook exports covered by a real XLSX round-trip test.

@@ -139,12 +139,13 @@ async function loadDashboardSummary() {
     return summary;
   } finally { if (request === dashboardLoadId) dashboardLoading.value = false; }
 }
-watch(dashboardRange, async () => {
+async function refreshDashboard() {
   if (dataSource !== 'api' || page.value !== 'overview') return;
   apiWorkspaceError.value = '';
   try { await loadDashboardSummary(); }
   catch (cause) { apiWorkspaceError.value = cause instanceof Error ? cause.message : 'Không tải được doanh thu.'; }
-});
+}
+watch(dashboardRange, refreshDashboard);
 const apiInventory = ref<InventoryItem[]>([]);
 const apiDeliveries = ref<DeliveryOrder[]>([]);
 const apiOrderProducts = ref<Product[]>([]);
@@ -1905,7 +1906,7 @@ function finishPageTransition() {
             </article>
           </section>
           <section v-if="dataSource === 'api'" class="cost-overview-grid">
-            <article class="stat-card"><div class="stat-top"><span>Tiền nhập hàng · {{ parseInt(dashboardRange) }} ngày</span><PackagePlus :size="18" /></div><strong><AnimatedNumber :value="apiDashboard?.purchasingTotal || 0" :format="money" /></strong><p class="cost-caption">Theo giá đã ghi trên từng phiếu nhập.</p></article>
+            <article class="stat-card"><div class="stat-top"><span>Tiền nhập hàng · {{ dashboardRange === '1y' ? '12 tháng' : dashboardRange === '5y' ? '5 năm' : parseInt(dashboardRange) + ' ngày' }}</span><PackagePlus :size="18" /></div><strong><AnimatedNumber :value="apiDashboard?.purchasingTotal || 0" :format="money" /></strong><p class="cost-caption">Theo giá đã ghi trên từng phiếu nhập.</p></article>
             <article class="stat-card"><div class="stat-top"><span>Giá trị tồn kho ước tính</span><Boxes :size="18" /></div><strong><AnimatedNumber :value="apiDashboard?.inventoryCostEstimate || 0" :format="money" /></strong><p class="cost-caption">Số lượng tồn × giá nhập gần nhất; không phải lợi nhuận.</p></article>
           </section>
           <p v-if="apiDashboard?.unpricedReceiptCount" class="cost-warning">Có {{ apiDashboard.unpricedReceiptCount }} phiếu nhập cũ chưa có giá trong kỳ; tổng tiền nhập chỉ tính các phiếu đã có giá.</p>
@@ -1987,7 +1988,7 @@ function finishPageTransition() {
                   </div>
                 </div>
               </div>
-              <RevenueChart v-else v-model:range="dashboardRange" :days="apiDashboard?.dailyRevenue || []" :loading="dashboardLoading" />
+              <RevenueChart v-else v-model:range="dashboardRange" :days="apiDashboard?.dailyRevenue || []" :loaded-range="apiDashboard?.range" :loading="dashboardLoading" @retry="refreshDashboard" />
             </article>
             <article v-if="dataSource === 'demo'" class="panel channel-panel">
               <div class="panel-heading">

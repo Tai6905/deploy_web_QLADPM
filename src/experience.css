@@ -1,3 +1,12 @@
+/* Bundle the full Vietnamese italic face so every accented letter uses the same font. */
+@font-face {
+  font-family: 'ShopFlow Hero';
+  src: url('./assets/fonts/BeVietnamPro-MediumItalic.ttf') format('truetype');
+  font-style: italic;
+  font-weight: 500;
+  font-display: swap;
+}
+
 /* ShopFlow's shared studio surfaces and motion. Loaded after feature styles. */
 :root { --ink: #22372e; --paper: #f7f7f2; --green: #265e47; --green-dark: #173b2d; --line: #e5e8de; --shadow: 0 3px 6px #253a2303, 0 12px 36px #253a2306; }
 body { min-width: 320px; }
@@ -22,7 +31,7 @@ button, input, select, textarea { font-family: inherit; }
 .storefront-hero::after { display: none; }
 .hero-copy > .auth-kicker { display: flex; align-items: center; gap: 9px; letter-spacing: 2px; font-size: 9px; color: #c8d7ba; }
 .hero-copy h1 { font-size: clamp(34px, 3.8vw, 56px); font-weight: 500; line-height: 1.25; letter-spacing: -1.8px; margin: 22px 0; max-width: 680px; }
-.hero-copy h1 em { color: #dbe8ac; font-family: 'Be Vietnam Pro', sans-serif; font-style: italic; font-weight: 500; letter-spacing: -.035em; }
+.storefront-hero .hero-copy h1 em { color: #dbe8ac; font-family: 'ShopFlow Hero', 'Arial', sans-serif; font-style: italic; font-weight: 500; font-synthesis: none; letter-spacing: normal; }
 .hero-copy p { font-size: 13px; color: #c2d0c2; max-width: 360px; }
 .hero-actions { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; margin-top: 30px; }
 .hero-explore { background: #d9e8ae; color: #25422c; border: 0; border-radius: 12px; padding: 15px 20px; font-size: 12px; margin: 0; min-height: 48px; }
