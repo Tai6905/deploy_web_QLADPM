@@ -1,7 +1,7 @@
 // Read-only deployment check: no credentials, cookies, or database writes.
 const site = (process.argv[2] || 'https://deploy-web-qladpm.vercel.app').replace(/\/$/, '');
 const required = {
-  '/api/chat/rooms': ['get', 'post'], '/api/chat/rooms/{id}/messages': ['get', 'post'],
+  '/api/chat/rooms': ['get', 'post'], '/api/chat/rooms/{roomId}/socket-ticket': ['post'], '/api/chat/rooms/{id}/messages': ['get', 'post'],
   '/admin/customers': ['get'], '/api/account/tracking-orders': ['get'],
   '/api/tracking/orders': ['get'], '/notifications': ['get'],
   '/search': ['get'], '/search/autocomplete': ['get'], '/products/filter': ['get'],
