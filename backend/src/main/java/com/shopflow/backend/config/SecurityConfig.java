@@ -112,6 +112,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/orders/**")
                     .hasAnyRole("SHOP_OWNER", "SALES_STAFF")
                 .requestMatchers(HttpMethod.GET, "/dashboard/**").hasRole("SHOP_OWNER")
+                .requestMatchers("/admin/dashboard", "/admin/analytics/**").hasRole("SHOP_OWNER")
                 .requestMatchers("/deliveries/**").hasAnyRole("WAREHOUSE", "SHOP_OWNER", "SALES_STAFF")
                 .requestMatchers("/inventory/**", "/receivings/**")
                     .hasAnyRole("WAREHOUSE", "SHOP_OWNER")

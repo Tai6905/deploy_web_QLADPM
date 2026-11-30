@@ -63,6 +63,7 @@ public class ApiExceptionHandler {
         }
         return ResponseEntity.status(status)
                 .header("X-Correlation-ID", correlationId)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                 .body(new ApiError(
                         OffsetDateTime.now(),
                         status.value(),
