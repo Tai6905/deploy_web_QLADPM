@@ -835,25 +835,58 @@ class AuthHttpIntegrationTest {
         var issued = request(customer, path, "POST", "{}", csrf(customer));
         assertEquals(200, issued.statusCode(), issued.body());
         String ticket = json.readTree(issued.body()).get("ticket").asText();
-        String uri = "ws://localhost:" + port + "/ws/support?roomId=" + room + "&ticket=" + ticket;
+        String uri = "ws://localhost:" + port + "/ws/support?roomId=" + room;
         var direct = client();
         var received = new java.util.concurrent.LinkedBlockingQueue<String>();
+        var activeClosed = new java.util.concurrent.CompletableFuture<Integer>();
         var socket = direct.newWebSocketBuilder().header("Origin", "http://localhost:5173")
                 .buildAsync(URI.create(uri), new java.net.http.WebSocket.Listener() {
                     @Override public java.util.concurrent.CompletionStage<?> onText(java.net.http.WebSocket ws, CharSequence data, boolean last) {
                         received.add(data.toString()); ws.request(1); return null;
                     }
+                    @Override public java.util.concurrent.CompletionStage<?> onClose(java.net.http.WebSocket ws, int status, String reason) {
+                        activeClosed.complete(status); return null;
+                    }
                 }).get(10, java.util.concurrent.TimeUnit.SECONDS);
         try {
+            socket.sendText(json.writeValueAsString(java.util.Map.of("type", "authenticate", "ticket", ticket)), true).join();
+            var ready = received.poll(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertNotNull(ready);
+            assertEquals("ready", json.readTree(ready).get("type").asText());
             var agent = user("SHOP_OWNER"); var staff = client(); login(staff, agent.getEmail());
             assertEquals(200, request(staff, "/api/chat/rooms/" + room + "/messages", "POST", "{\"body\":\"Direct socket works\"}", csrf(staff)).statusCode());
             String event = received.poll(10, java.util.concurrent.TimeUnit.SECONDS);
             assertNotNull(event);
             assertEquals("Direct socket works", json.readTree(event).get("message").get("body").asText());
+            var closed = new java.util.concurrent.CompletableFuture<Integer>();
+            var replay = direct.newWebSocketBuilder().header("Origin", "http://localhost:5173")
+                    .buildAsync(URI.create(uri), new java.net.http.WebSocket.Listener() {
+                        @Override public java.util.concurrent.CompletionStage<?> onClose(java.net.http.WebSocket ws, int status, String reason) {
+                            closed.complete(status); return null;
+                        }
+                    }).get(10, java.util.concurrent.TimeUnit.SECONDS);
+            replay.sendText(json.writeValueAsString(java.util.Map.of("type", "authenticate", "ticket", ticket)), true).join();
+            assertEquals(1008, closed.get(10, java.util.concurrent.TimeUnit.SECONDS));
+            replay.abort();
             assertThrows(java.util.concurrent.ExecutionException.class, () -> direct.newWebSocketBuilder()
-                    .header("Origin", "http://localhost:5173")
+                    .header("Origin", "https://untrusted.example")
                     .buildAsync(URI.create(uri), new java.net.http.WebSocket.Listener() {}).get(10, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(204, request(customer, "/api/auth/logout", "POST", "{}", csrf(customer)).statusCode());
+            assertEquals(1008, activeClosed.get(10, java.util.concurrent.TimeUnit.SECONDS));
         } finally { socket.abort(); }
+    }
+
+    @Test void unauthenticatedDirectSocketClosesAfterTimeout() throws Exception {
+        var closed = new java.util.concurrent.CompletableFuture<Integer>();
+        String uri = "ws://localhost:" + port + "/ws/support?roomId=1";
+        var socket = client().newWebSocketBuilder().header("Origin", "http://localhost:5173")
+                .buildAsync(URI.create(uri), new java.net.http.WebSocket.Listener() {
+                    @Override public java.util.concurrent.CompletionStage<?> onClose(java.net.http.WebSocket ws, int status, String reason) {
+                        closed.complete(status); return null;
+                    }
+                }).get(10, java.util.concurrent.TimeUnit.SECONDS);
+        try { assertEquals(1008, closed.get(15, java.util.concurrent.TimeUnit.SECONDS)); }
+        finally { socket.abort(); }
     }
 
     @Test void chatIsPrivatePersistsRepliesAndSupportsOlderAndIncrementalMessageCursors() throws Exception {

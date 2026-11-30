@@ -5,10 +5,10 @@ import { loadSource } from './load-source.mjs';
 
 test('direct chat socket obtains a ticket and retains secure websocket protocol', async () => {
   const requests = [];
-  let address;
+  let address, connection;
   globalThis.document = { hidden: false };
   globalThis.window = { location: { origin: 'https://frontend.example' }, dispatchEvent() {} };
-  globalThis.WebSocket = class { constructor(url) { address = new URL(url); } close() {} };
+  globalThis.WebSocket = class { constructor(url) { address = new URL(url); connection = this; } send(value) { this.sent = value; } close() {} };
   const component = loadSource('src/views/ChatRoomPage.vue', {
     vueSetup: true,
     env: { VITE_CHAT_WS_URL: 'wss://backend.example/ws/support' },
@@ -29,5 +29,7 @@ test('direct chat socket obtains a ticket and retains secure websocket protocol'
   assert.equal(address.protocol, 'wss:');
   assert.equal(address.hostname, 'backend.example');
   assert.equal(address.searchParams.get('roomId'), '7');
-  assert.equal(address.searchParams.get('ticket'), 'temporary-ticket');
+  assert.equal(address.searchParams.has('ticket'), false);
+  connection.onopen();
+  assert.deepEqual(JSON.parse(connection.sent), { type: 'authenticate', ticket: 'temporary-ticket' });
 });

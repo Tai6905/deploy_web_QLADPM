@@ -17,13 +17,11 @@ import org.springframework.web.socket.server.HandshakeInterceptor;
 @EnableWebSocket
 public class SupportSocketConfig implements WebSocketConfigurer {
     private final SupportSocketHandler handler;
-    private final SupportSocketTickets tickets;
     private final String[] origins;
 
-    public SupportSocketConfig(SupportSocketHandler handler, SupportSocketTickets tickets,
+    public SupportSocketConfig(SupportSocketHandler handler,
             @Value("${app.cors.allowed-origins:http://localhost:5173}") String origins) {
         this.handler = handler;
-        this.tickets = tickets;
         this.origins = Arrays.stream(origins.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toArray(String[]::new);
     }
 
@@ -37,14 +35,9 @@ public class SupportSocketConfig implements WebSocketConfigurer {
                     attributes.put("httpSession", session);
                     return true;
                 }
-                try {
-                    long roomId = Long.parseLong(servlet.getServletRequest().getParameter("roomId"));
-                    var ticket = tickets.consume(servlet.getServletRequest().getParameter("ticket"), roomId);
-                    if (ticket == null) return false;
-                    attributes.put("httpSession", ticket.session());
-                    attributes.put("ticketAuthentication", ticket.auth());
-                    return true;
-                } catch (RuntimeException invalid) { return false; }
+                // Direct connections authenticate in the first WebSocket frame, never in the URL.
+                // Spring's allowed-origins interceptor still validates this browser origin.
+                return servlet.getServletRequest().getHeader("Origin") != null;
             }
             @Override public void afterHandshake(ServerHttpRequest request, ServerHttpResponse response,
                     WebSocketHandler ignored, Exception exception) {}

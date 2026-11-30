@@ -35,8 +35,8 @@ async function connect(room: ChatRoom, after: number) {
   if (url.protocol === 'https:') url.protocol = 'wss:';
   else if (url.protocol === 'http:') url.protocol = 'ws:';
   url.searchParams.set('roomId', String(room.id)); url.searchParams.set('afterId', String(after));
-  if (ticket) url.searchParams.set('ticket', ticket);
   const connection = new WebSocket(url); socket = connection;
+  if (ticket) connection.onopen = () => connection.send(JSON.stringify({ type: 'authenticate', ticket }));
   connection.onclose = () => {
     if (!disposed && socket === connection && selected.value?.id === room.id) reconnectTimer = setTimeout(() => connect(room, receivedThrough), 5000);
   };

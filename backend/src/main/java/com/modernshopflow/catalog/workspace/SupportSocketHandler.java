@@ -25,43 +25,46 @@ public class SupportSocketHandler extends TextWebSocketHandler {
     private final ChatController chat;
     private final AccountService accounts;
     private final SessionRegistry sessions;
+    private final SupportSocketTickets tickets;
     private final ObjectMapper json;
     private final Semaphore capacity = new Semaphore(100);
+    private final java.util.Set<String> permits = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, Client> clients = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Pending> pending = new ConcurrentHashMap<>();
     private final java.util.concurrent.ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4, task -> {
         var thread = new Thread(task, "support-websocket"); thread.setDaemon(true); return thread;
     });
 
-    public SupportSocketHandler(ChatController chat, AccountService accounts, SessionRegistry sessions, ObjectMapper json) {
-        this.chat = chat; this.accounts = accounts; this.sessions = sessions; this.json = json;
+    public SupportSocketHandler(ChatController chat, AccountService accounts, SessionRegistry sessions, ObjectMapper json, SupportSocketTickets tickets) {
+        this.chat = chat; this.accounts = accounts; this.sessions = sessions; this.json = json; this.tickets = tickets;
     }
 
     @Override public void afterConnectionEstablished(WebSocketSession socket) throws Exception {
         if (!capacity.tryAcquire()) { socket.close(CloseStatus.SERVICE_OVERLOAD); return; }
+        permits.add(socket.getId());
         boolean registered = false;
         try {
-            Object principal = socket.getPrincipal() instanceof Authentication ? socket.getPrincipal() : socket.getAttributes().get("ticketAuthentication");
-            if (!(principal instanceof Authentication auth)) throw new IllegalArgumentException();
-            var session = (HttpSession) socket.getAttributes().get("httpSession");
-            var user = accounts.requireUser(auth);
-            if (session == null || !(session.getAttribute("userId") instanceof Number id) || id.longValue() != user.getId())
-                throw new IllegalArgumentException();
             var params = UriComponentsBuilder.fromUri(socket.getUri()).build().getQueryParams();
             long room = Long.parseLong(params.getFirst("roomId"));
             long after = params.getFirst("afterId") == null ? 0 : Long.parseLong(params.getFirst("afterId"));
             if (room <= 0 || after < 0) throw new IllegalArgumentException();
-            chat.messages(auth, room, after, 0); // also checks room access
-            var client = new Client(socket, session, auth, user.getId(), user.getRole(), room, after);
-            clients.put(socket.getId(), client); registered = true;
-            client.future = scheduler.scheduleWithFixedDelay(() -> poll(client), 0, 1, TimeUnit.SECONDS);
-            if (!clients.containsKey(socket.getId())) client.future.cancel(false);
+            if (socket.getPrincipal() instanceof Authentication auth) {
+                activate(socket, (HttpSession) socket.getAttributes().get("httpSession"), auth, room, after, false);
+            } else {
+                var waiting = new Pending(socket, room, after);
+                pending.put(socket.getId(), waiting);
+                waiting.future = scheduler.schedule(() -> expirePending(waiting), 10, TimeUnit.SECONDS);
+                if (!pending.containsKey(socket.getId())) waiting.future.cancel(false);
+            }
+            registered = true;
         } catch (RuntimeException error) { socket.close(CloseStatus.POLICY_VIOLATION); }
-        finally { if (!registered) capacity.release(); }
+        finally { if (!registered) { cleanup(socket); releasePermit(socket); } }
     }
 
     @Override protected void handleTextMessage(WebSocketSession socket, TextMessage frame) throws Exception {
         var client = clients.get(socket.getId());
-        if (client == null || !valid(client)) { socket.close(CloseStatus.POLICY_VIOLATION); return; }
+        if (client == null) { authenticate(socket, frame); return; }
+        if (!valid(client)) { socket.close(CloseStatus.POLICY_VIOLATION); return; }
         if (frame.getPayloadLength() > 16384) { socket.close(CloseStatus.TOO_BIG_TO_PROCESS); return; }
         try {
             var input = json.readValue(frame.getPayload(), Incoming.class);
@@ -69,6 +72,43 @@ public class SupportSocketHandler extends TextWebSocketHandler {
                 throw new IllegalArgumentException();
             chat.send(client.auth, client.roomId, new ChatController.MessageInput(input.body()));
         } catch (RuntimeException error) { send(client, new Event("error", null, "Không gửi được tin nhắn.")); }
+    }
+
+    private void activate(WebSocketSession socket, HttpSession session, Authentication auth, long room, long after, boolean sendReady) throws IOException {
+        var user = accounts.requireUser(auth);
+        if (session == null || !(session.getAttribute("userId") instanceof Number id) || id.longValue() != user.getId())
+            throw new IllegalArgumentException();
+        var info = sessions.getSessionInformation(session.getId());
+        if (info != null && info.isExpired()) throw new IllegalArgumentException();
+        chat.messages(auth, room, after, 0); // checks room access before any message is sent
+        var client = new Client(socket, session, auth, user.getId(), user.getRole(), room, after);
+        clients.put(socket.getId(), client);
+        if (sendReady) send(client, new Event("ready", null, null));
+        client.future = scheduler.scheduleWithFixedDelay(() -> poll(client), 0, 1, TimeUnit.SECONDS);
+        if (!socket.isOpen() || !clients.containsKey(socket.getId())) { client.future.cancel(false); cleanup(socket); }
+    }
+
+    private void authenticate(WebSocketSession socket, TextMessage frame) throws IOException {
+        var waiting = pending.remove(socket.getId());
+        if (waiting == null) { socket.close(CloseStatus.POLICY_VIOLATION); return; }
+        if (waiting.future != null) waiting.future.cancel(false);
+        boolean activated = false;
+        try {
+            if (frame.getPayloadLength() > 1024) throw new IllegalArgumentException();
+            var input = json.readValue(frame.getPayload(), TicketFrame.class);
+            if (!"authenticate".equals(input.type())) throw new IllegalArgumentException();
+            var ticket = tickets.consume(input.ticket(), waiting.room);
+            if (ticket == null) throw new IllegalArgumentException();
+            activate(socket, ticket.session(), ticket.auth(), waiting.room, waiting.cursor, true);
+            activated = true;
+        } catch (RuntimeException error) { socket.close(CloseStatus.POLICY_VIOLATION); }
+        finally { if (!activated) cleanup(socket); }
+    }
+
+    private void expirePending(Pending waiting) {
+        if (!pending.remove(waiting.socket.getId(), waiting)) return;
+        try { waiting.socket.close(CloseStatus.POLICY_VIOLATION); } catch (IOException ignored) {}
+        releasePermit(waiting.socket);
     }
 
     private void poll(Client client) {
@@ -98,12 +138,21 @@ public class SupportSocketHandler extends TextWebSocketHandler {
     @Override public void afterConnectionClosed(WebSocketSession socket, CloseStatus status) { cleanup(socket); }
     @Override public void handleTransportError(WebSocketSession socket, Throwable error) throws Exception { socket.close(CloseStatus.SERVER_ERROR); cleanup(socket); }
     private void cleanup(WebSocketSession socket) {
+        var waiting = pending.remove(socket.getId());
+        if (waiting != null && waiting.future != null) waiting.future.cancel(false);
         var client = clients.remove(socket.getId());
-        if (client != null) { if (client.future != null) client.future.cancel(false); capacity.release(); }
+        if (client != null && client.future != null) client.future.cancel(false);
+        releasePermit(socket);
     }
+    private void releasePermit(WebSocketSession socket) { if (permits.remove(socket.getId())) capacity.release(); }
     @PreDestroy public void shutdown() { scheduler.shutdownNow(); }
     private record Incoming(String type, String body) {}
+    private record TicketFrame(String type, String ticket) {}
     private record Event(String type, ChatController.Message message, String error) {}
+    private static final class Pending {
+        final WebSocketSession socket; final long room; final long cursor; volatile ScheduledFuture<?> future;
+        Pending(WebSocketSession socket, long room, long cursor) { this.socket = socket; this.room = room; this.cursor = cursor; }
+    }
     private static final class Client {
         final WebSocketSession socket; final HttpSession session; final Authentication auth; final long userId;
         final String role; final long roomId; volatile long cursor; volatile ScheduledFuture<?> future;
