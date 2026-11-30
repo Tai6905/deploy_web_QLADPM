@@ -4,6 +4,9 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "env": {
+    "VITE_CHAT_WS_URL": "wss://deploywebqladpm-production.up.railway.app/ws/support"
+  },
   "headers": [
     {
       "source": "/backend/:path*",

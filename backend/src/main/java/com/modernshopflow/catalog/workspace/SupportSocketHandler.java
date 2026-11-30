@@ -40,7 +40,8 @@ public class SupportSocketHandler extends TextWebSocketHandler {
         if (!capacity.tryAcquire()) { socket.close(CloseStatus.SERVICE_OVERLOAD); return; }
         boolean registered = false;
         try {
-            if (!(socket.getPrincipal() instanceof Authentication auth)) throw new IllegalArgumentException();
+            Object principal = socket.getPrincipal() instanceof Authentication ? socket.getPrincipal() : socket.getAttributes().get("ticketAuthentication");
+            if (!(principal instanceof Authentication auth)) throw new IllegalArgumentException();
             var session = (HttpSession) socket.getAttributes().get("httpSession");
             var user = accounts.requireUser(auth);
             if (session == null || !(session.getAttribute("userId") instanceof Number id) || id.longValue() != user.getId())

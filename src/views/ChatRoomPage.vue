@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { ArrowLeft, MessageCircle, Send, RefreshCw } from 'lucide-vue-next';
 import { workspaceApi, type ChatMessage, type ChatRoom } from '../api/workspace';
-import { apiBaseUrl } from '../api/httpClient';
+import { apiBaseUrl, apiRequest } from '../api/httpClient';
 import { currentUser, dataSource } from '../auth/session';
 import StorefrontNav from '../components/StorefrontNav.vue';
 const rooms = ref<ChatRoom[]>([]), messages = ref<ChatMessage[]>([]), selected = ref<ChatRoom | null>(null);
@@ -14,12 +14,28 @@ const visibleRooms = computed(() => rooms.value.filter(r => `${r.customerName} $
 let roomLoadId = 0, receivedThrough = 0;
 let timer: ReturnType<typeof setInterval> | undefined, selectionId = 0, disposed = false;
 let socket: WebSocket | undefined;
+let connectionAttempt = 0;
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-function connect(room: ChatRoom, after: number) {
-  clearTimeout(reconnectTimer); socket?.close();
-  const url = new URL(`${apiBaseUrl}/ws/support`, window.location.origin);
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+async function connect(room: ChatRoom, after: number) {
+  const attempt = ++connectionAttempt;
+  clearTimeout(reconnectTimer); const previous = socket; socket = undefined; previous?.close();
+  const selection = selectionId;
+  const directUrl = import.meta.env.VITE_CHAT_WS_URL;
+  let ticket: string | undefined;
+  if (directUrl) {
+    try {
+      ({ ticket } = await apiRequest<{ ticket: string }>(`/api/chat/rooms/${room.id}/socket-ticket`, { method: 'POST' }));
+    } catch {
+      if (!disposed && selection === selectionId && attempt === connectionAttempt) reconnectTimer = setTimeout(() => void connect(room, receivedThrough), 5000);
+      return;
+    }
+  }
+  if (disposed || selection !== selectionId || attempt !== connectionAttempt || selected.value?.id !== room.id) return;
+  const url = new URL(directUrl || `${apiBaseUrl}/ws/support`, window.location.origin);
+  if (url.protocol === 'https:') url.protocol = 'wss:';
+  else if (url.protocol === 'http:') url.protocol = 'ws:';
   url.searchParams.set('roomId', String(room.id)); url.searchParams.set('afterId', String(after));
+  if (ticket) url.searchParams.set('ticket', ticket);
   const connection = new WebSocket(url); socket = connection;
   connection.onclose = () => {
     if (!disposed && socket === connection && selected.value?.id === room.id) reconnectTimer = setTimeout(() => connect(room, receivedThrough), 5000);

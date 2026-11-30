@@ -88,7 +88,7 @@ public class SecurityConfig {
             // Tạm thời mở quyền cho các API Auth để test
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                .requestMatchers("/api/auth/**").permitAll()
+                .requestMatchers("/api/auth/**", "/ws/support").permitAll()
                 .requestMatchers("/api/account/**", "/api/account").authenticated()
                 .requestMatchers("/api/checkout/**").authenticated()
                 .requestMatchers("/api/tracking/**").hasAnyRole("SHOP_OWNER","SALES_STAFF")

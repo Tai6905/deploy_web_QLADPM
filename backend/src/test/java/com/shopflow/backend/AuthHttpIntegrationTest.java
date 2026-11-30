@@ -824,6 +824,38 @@ class AuthHttpIntegrationTest {
         } finally { socket.abort(); }
     }
 
+    @Test void directSocketTicketRequiresRoomAccessAndCannotBeReplayed() throws Exception {
+        var buyer = user("CUSTOMER"); var customer = client(); login(customer, buyer.getEmail());
+        var otherUser = user("CUSTOMER"); var other = client(); login(other, otherUser.getEmail());
+        var created = request(customer, "/api/chat/rooms", "POST", "{\"subject\":\"Ticket test\"}", csrf(customer));
+        long room = json.readTree(created.body()).get("id").asLong();
+        String path = "/api/chat/rooms/" + room + "/socket-ticket";
+        assertEquals(403, request(other, path, "POST", "{}", csrf(other)).statusCode());
+        assertNotEquals(200, request(client(), path, "POST", "{}", null).statusCode());
+        var issued = request(customer, path, "POST", "{}", csrf(customer));
+        assertEquals(200, issued.statusCode(), issued.body());
+        String ticket = json.readTree(issued.body()).get("ticket").asText();
+        String uri = "ws://localhost:" + port + "/ws/support?roomId=" + room + "&ticket=" + ticket;
+        var direct = client();
+        var received = new java.util.concurrent.LinkedBlockingQueue<String>();
+        var socket = direct.newWebSocketBuilder().header("Origin", "http://localhost:5173")
+                .buildAsync(URI.create(uri), new java.net.http.WebSocket.Listener() {
+                    @Override public java.util.concurrent.CompletionStage<?> onText(java.net.http.WebSocket ws, CharSequence data, boolean last) {
+                        received.add(data.toString()); ws.request(1); return null;
+                    }
+                }).get(10, java.util.concurrent.TimeUnit.SECONDS);
+        try {
+            var agent = user("SHOP_OWNER"); var staff = client(); login(staff, agent.getEmail());
+            assertEquals(200, request(staff, "/api/chat/rooms/" + room + "/messages", "POST", "{\"body\":\"Direct socket works\"}", csrf(staff)).statusCode());
+            String event = received.poll(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertNotNull(event);
+            assertEquals("Direct socket works", json.readTree(event).get("message").get("body").asText());
+            assertThrows(java.util.concurrent.ExecutionException.class, () -> direct.newWebSocketBuilder()
+                    .header("Origin", "http://localhost:5173")
+                    .buildAsync(URI.create(uri), new java.net.http.WebSocket.Listener() {}).get(10, java.util.concurrent.TimeUnit.SECONDS));
+        } finally { socket.abort(); }
+    }
+
     @Test void chatIsPrivatePersistsRepliesAndSupportsOlderAndIncrementalMessageCursors() throws Exception {
         var buyer=user("CUSTOMER");var customer=client();login(customer,buyer.getEmail());String token=csrf(customer);
         var created=request(customer,"/api/chat/rooms","POST","{\"subject\":\"Order support\"}",token);

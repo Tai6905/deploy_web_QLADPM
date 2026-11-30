@@ -17,11 +17,13 @@ import org.springframework.web.socket.server.HandshakeInterceptor;
 @EnableWebSocket
 public class SupportSocketConfig implements WebSocketConfigurer {
     private final SupportSocketHandler handler;
+    private final SupportSocketTickets tickets;
     private final String[] origins;
 
-    public SupportSocketConfig(SupportSocketHandler handler,
+    public SupportSocketConfig(SupportSocketHandler handler, SupportSocketTickets tickets,
             @Value("${app.cors.allowed-origins:http://localhost:5173}") String origins) {
         this.handler = handler;
+        this.tickets = tickets;
         this.origins = Arrays.stream(origins.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toArray(String[]::new);
     }
 
@@ -31,9 +33,18 @@ public class SupportSocketConfig implements WebSocketConfigurer {
                     WebSocketHandler ignored, Map<String, Object> attributes) {
                 if (!(request instanceof ServletServerHttpRequest servlet)) return false;
                 var session = servlet.getServletRequest().getSession(false);
-                if (session == null || session.getAttribute("userId") == null || request.getPrincipal() == null) return false;
-                attributes.put("httpSession", session);
-                return true;
+                if (session != null && session.getAttribute("userId") != null && request.getPrincipal() != null) {
+                    attributes.put("httpSession", session);
+                    return true;
+                }
+                try {
+                    long roomId = Long.parseLong(servlet.getServletRequest().getParameter("roomId"));
+                    var ticket = tickets.consume(servlet.getServletRequest().getParameter("ticket"), roomId);
+                    if (ticket == null) return false;
+                    attributes.put("httpSession", ticket.session());
+                    attributes.put("ticketAuthentication", ticket.auth());
+                    return true;
+                } catch (RuntimeException invalid) { return false; }
             }
             @Override public void afterHandshake(ServerHttpRequest request, ServerHttpResponse response,
                     WebSocketHandler ignored, Exception exception) {}
