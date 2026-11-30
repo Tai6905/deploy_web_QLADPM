@@ -95,6 +95,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/chat/**").hasAnyRole("CUSTOMER", "SHOP_OWNER", "SALES_STAFF")
                 .requestMatchers(HttpMethod.GET, "/products/*/review-eligibility").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/products/*/reviews").hasRole("CUSTOMER")
+                .requestMatchers(HttpMethod.POST, "/products/*/reviews", "/products/*/reviews/*/media").hasRole("CUSTOMER")
+                .requestMatchers(HttpMethod.DELETE, "/products/*/reviews/*/media/*").hasRole("CUSTOMER")
                 .requestMatchers(HttpMethod.PUT, "/products/*/content").hasRole("SHOP_OWNER")
                 .requestMatchers(HttpMethod.GET, "/products/**", "/categories/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/products/**").hasRole("SHOP_OWNER")

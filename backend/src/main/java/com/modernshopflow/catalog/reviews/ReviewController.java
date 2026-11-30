@@ -2,6 +2,7 @@ package com.modernshopflow.catalog.reviews;
 
 import com.modernshopflow.catalog.api.PageResponse;
 import com.modernshopflow.catalog.domain.CatalogNotFoundException;
+import com.modernshopflow.catalog.domain.CatalogConflictException;
 import com.shopflow.backend.service.AccountService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -35,7 +36,7 @@ public class ReviewController {
     public Eligibility eligibility(@PathVariable long productId, Authentication auth) {
         requireProduct(productId);
         var user = accounts.requireUser(auth);
-        var own = jdbc.query("SELECT rating,comment FROM product_reviews WHERE product_id=? AND user_id=?",
+        var own = jdbc.query("SELECT rating,comment FROM product_reviews WHERE product_id=? AND user_id=? ORDER BY updated_at DESC, id DESC LIMIT 1",
                 (rs,row) -> new ReviewInput(rs.getInt("rating"),rs.getString("comment")), productId,user.getId());
         boolean eligible = "CUSTOMER".equals(user.getRole()) && purchased(productId, user.getId());
         return new Eligibility(eligible, own.isEmpty()?null:own.getFirst(), eligible?null:"Bạn có thể đánh giá sau khi mua và nhận sản phẩm này.");
@@ -48,10 +49,44 @@ public class ReviewController {
         if (!"CUSTOMER".equals(user.getRole()) || !purchased(productId,user.getId())) throw new AccessDeniedException("Chỉ khách đã mua và nhận sản phẩm được đánh giá.");
         // Serialize edits by the same account; unique constraint also prevents duplicates.
         jdbc.queryForObject("SELECT id FROM users WHERE id=? FOR UPDATE", Long.class, user.getId());
-        int updated = jdbc.update("UPDATE product_reviews SET rating=?,comment=?,updated_at=CURRENT_TIMESTAMP WHERE product_id=? AND user_id=?",
-                input.rating(),input.comment().trim(),productId,user.getId());
+        int updated = jdbc.update("""
+                UPDATE product_reviews SET rating=?,comment=?,updated_at=CURRENT_TIMESTAMP
+                WHERE id=(SELECT id FROM product_reviews WHERE product_id=? AND user_id=?
+                          ORDER BY updated_at DESC,id DESC LIMIT 1)
+                """, input.rating(),input.comment().trim(),productId,user.getId());
         if (updated == 0) jdbc.update("INSERT INTO product_reviews(product_id,user_id,rating,comment) VALUES (?,?,?,?)", productId,user.getId(),input.rating(),input.comment().trim());
         return new ReviewInput(input.rating(),input.comment().trim());
+    }
+    /** Contract endpoint: one review for each delivered order item. */
+    @PostMapping("/reviews")
+    @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    @Transactional
+    public CreatedReview create(@PathVariable long productId, Authentication auth, @Valid @RequestBody CreateReviewInput input) {
+        requireProduct(productId);
+        var user = accounts.requireUser(auth);
+        if (!"CUSTOMER".equals(user.getRole())) throw new AccessDeniedException("Chỉ khách hàng được đánh giá.");
+        jdbc.queryForObject("SELECT id FROM users WHERE id=? FOR UPDATE", Long.class, user.getId());
+        Long eligible = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM orders o JOIN order_items oi ON oi.order_id=o.id
+                WHERE oi.id=? AND oi.product_id=? AND o.customer_id=?
+                  AND o.status='PAID' AND o.delivery_status='DELIVERED'
+                """, Long.class, input.orderItemId(), productId, user.getId());
+        if (eligible == null || eligible == 0) throw new CatalogConflictException("Order item is not eligible for review");
+        Long existing = jdbc.queryForObject("SELECT COUNT(*) FROM product_reviews WHERE order_item_id=?", Long.class, input.orderItemId());
+        if (existing != null && existing > 0) throw new ReviewAlreadyExistsException();
+        Long legacy = jdbc.queryForObject("SELECT COUNT(*) FROM product_reviews WHERE product_id=? AND user_id=? AND order_item_id IS NULL", Long.class, productId, user.getId());
+        if (legacy != null && legacy > 0) throw new CatalogConflictException("Legacy review exists for this product; use the existing review");
+        var key = new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            var statement = connection.prepareStatement("INSERT INTO product_reviews(product_id,user_id,order_item_id,rating,comment) VALUES (?,?,?,?,?)", new String[]{"id"});
+            statement.setLong(1, productId); statement.setLong(2, user.getId()); statement.setLong(3, input.orderItemId());
+            statement.setInt(4, input.rating()); statement.setString(5, input.comment().trim());
+            return statement;
+        }, key);
+        long id = key.getKey().longValue();
+        return jdbc.queryForObject("SELECT created_at FROM product_reviews WHERE id=?", (rs, row) ->
+                new CreatedReview(id, productId, input.rating(), input.comment().trim(), "VISIBLE", null,
+                        rs.getObject("created_at", OffsetDateTime.class)), id);
     }
     private boolean purchased(long productId, long userId) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM orders o JOIN order_items oi ON oi.order_id=o.id WHERE o.customer_id=? AND oi.product_id=? AND o.status='PAID' AND o.delivery_status='DELIVERED'", Long.class, userId,productId) > 0;
@@ -61,6 +96,10 @@ public class ReviewController {
             throw new CatalogNotFoundException("Product was not found");
     }
     public record ReviewInput(@NotNull @Min(1) @Max(5) Integer rating, @NotBlank @Size(max=2000) String comment) {}
+    public record CreateReviewInput(@NotNull @Min(1) Long orderItemId, @NotNull @Min(1) @Max(5) Integer rating,
+                                    @NotBlank @Size(max=2000) String comment) {}
+    public record CreatedReview(long id, long productId, int rating, String comment, String status,
+                                String adminReply, OffsetDateTime createdAt) {}
     public record Review(long id, String displayName, int rating, String comment, OffsetDateTime updatedAt, boolean verifiedPurchase) {}
     public record Eligibility(boolean canReview, ReviewInput myReview, String reason) {}
 }

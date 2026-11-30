@@ -3,6 +3,7 @@ package com.modernshopflow.catalog.web;
 import com.modernshopflow.catalog.api.ApiError;
 import com.modernshopflow.catalog.domain.CatalogConflictException;
 import com.modernshopflow.catalog.domain.CatalogNotFoundException;
+import com.modernshopflow.catalog.reviews.ReviewAlreadyExistsException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -19,6 +20,11 @@ import org.springframework.dao.EmptyResultDataAccessException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    @ExceptionHandler(ReviewAlreadyExistsException.class)
+    public ResponseEntity<ApiError> handleDuplicateReview(ReviewAlreadyExistsException exception, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.CONFLICT, "REVIEW_ALREADY_EXISTS", exception.getMessage(), request);
+    }
 
     @ExceptionHandler({CatalogNotFoundException.class, EmptyResultDataAccessException.class})
     public ResponseEntity<ApiError> handleNotFound(

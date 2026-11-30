@@ -39,6 +39,8 @@ class AuthHttpIntegrationTest {
                 new org.springframework.core.io.ClassPathResource("checkout-schema.sql")).execute(jdbc.getDataSource());
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                 new org.springframework.core.io.ClassPathResource("db/migration/add_order_cancellations.sql")).execute(jdbc.getDataSource());
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.ClassPathResource("db/migration/create_review_order_items_and_media.sql")).execute(jdbc.getDataSource());
     }
     com.shopflow.backend.entity.User user(String role) {
         var result = auth.registerUser(UUID.randomUUID() + "@example.invalid", password, "Regression " + role);
@@ -100,6 +102,57 @@ class AuthHttpIntegrationTest {
         assertEquals(400, request(guest, "/products?spec.stringCount=6", "GET", null, null).statusCode());
         jdbc.update("UPDATE products SET is_deleted=true WHERE id=?", first);
         assertEquals(1, json.readTree(request(guest, query, "GET", null, null).body()).get("totalItems").asInt());
+    }
+
+    @Test void deliveredOrderReviewSupportsAttachmentsAndAverageRating() throws Exception {
+        var customer = user("CUSTOMER"); var buyer = client(); login(buyer, customer.getEmail());
+        var stranger = user("CUSTOMER"); var other = client(); login(other, stranger.getEmail());
+        long product = checkoutProduct(); long order = seedOrder(customer.getId());
+        jdbc.update("UPDATE order_items SET product_id=? WHERE order_id=?", product, order);
+        long item = jdbc.queryForObject("SELECT id FROM order_items WHERE order_id=?", Long.class, order);
+        String path = "/products/" + product + "/reviews";
+        String body = "{\"orderItemId\":" + item + ",\"rating\":5,\"comment\":\"Âm thanh hay\"}";
+        assertEquals(409, request(buyer, path, "POST", body, csrf(buyer)).statusCode());
+        jdbc.update("UPDATE orders SET delivery_status='DELIVERED' WHERE id=?", order);
+        assertEquals(409, request(other, path, "POST", body, csrf(other)).statusCode());
+        assertEquals(400, request(buyer, path, "POST", body.replace("\"rating\":5", "\"rating\":0"), csrf(buyer)).statusCode());
+        var created = request(buyer, path, "POST", body, csrf(buyer));
+        assertEquals(201, created.statusCode(), created.body());
+        long review = json.readTree(created.body()).get("id").asLong();
+        var duplicate = request(buyer, path, "POST", body, csrf(buyer));
+        assertEquals(409, duplicate.statusCode());
+        assertEquals("REVIEW_ALREADY_EXISTS", json.readTree(duplicate.body()).get("code").asText());
+        var detail = request(client(), "/products/" + product, "GET", null, null);
+        assertEquals(5.0, json.readTree(detail.body()).get("averageRating").asDouble());
+        assertEquals(200, request(buyer, path, "PUT", "{\"rating\":4,\"comment\":\"Cập nhật\"}", csrf(buyer)).statusCode());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM product_reviews WHERE product_id=? AND user_id=?", Integer.class, product, customer.getId()));
+        assertEquals(4.0, json.readTree(request(client(), "/products/" + product, "GET", null, null).body()).get("averageRating").asDouble());
+        String mediaPath = path + "/" + review + "/media";
+        byte[] png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
+        var invalid = HttpRequest.newBuilder(URI.create("http://localhost:" + port + mediaPath))
+                .header("Content-Type", "image/png").header("X-XSRF-TOKEN", csrf(buyer))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[20])).build();
+        assertEquals(400, buyer.send(invalid, HttpResponse.BodyHandlers.ofString()).statusCode());
+        var unauthorizedUpload = HttpRequest.newBuilder(URI.create("http://localhost:" + port + mediaPath))
+                .header("Content-Type", "image/png").header("X-XSRF-TOKEN", csrf(other))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(png)).build();
+        assertEquals(404, other.send(unauthorizedUpload, HttpResponse.BodyHandlers.ofString()).statusCode());
+        var upload = HttpRequest.newBuilder(URI.create("http://localhost:" + port + mediaPath))
+                .header("Content-Type", "image/png").header("X-XSRF-TOKEN", csrf(buyer))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(png)).build();
+        var uploaded = buyer.send(upload, HttpResponse.BodyHandlers.ofString());
+        assertEquals(201, uploaded.statusCode(), uploaded.body());
+        assertEquals(201, buyer.send(upload, HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(201, buyer.send(upload, HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(409, buyer.send(upload, HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(3, json.readTree(request(client(), mediaPath, "GET", null, null).body()).size());
+        String url = json.readTree(uploaded.body()).get("url").asText();
+        var download = HttpRequest.newBuilder(URI.create("http://localhost:" + port + url)).GET().build();
+        var file = client().send(download, HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, file.statusCode()); assertArrayEquals(png, file.body());
+        assertEquals(404, request(other, url, "DELETE", null, csrf(other)).statusCode());
+        assertEquals(204, request(buyer, url, "DELETE", null, csrf(buyer)).statusCode());
+        assertEquals(404, client().send(download, HttpResponse.BodyHandlers.discarding()).statusCode());
     }
 
     @Test void ownerCanSaveInstrumentSpecificationsButCustomerCannotAndOlderClientsPreserveThem() throws Exception {
