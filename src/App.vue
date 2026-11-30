@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import { useCart } from "./cart";
+import TopProductsReport from "./components/TopProductsReport.vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   Activity,
@@ -1989,6 +1990,7 @@ function finishPageTransition() {
                 </div>
               </div>
               <RevenueChart v-else v-model:range="dashboardRange" :days="apiDashboard?.dailyRevenue || []" :loaded-range="apiDashboard?.range" :loading="dashboardLoading" @retry="refreshDashboard" />
+              <TopProductsReport v-if="dataSource === 'api' && currentRole === 'SHOP_OWNER'" />
             </article>
             <article v-if="dataSource === 'demo'" class="panel channel-panel">
               <div class="panel-heading">

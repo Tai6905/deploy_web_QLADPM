@@ -30,3 +30,9 @@ File không chứa thông tin liên hệ khách hàng. API `/admin/analytics/rev
 Doanh thu và sản phẩm bán chạy lấy các đơn hiện có trạng thái PAID, lọc theo ngày tạo đơn; AOV = doanh thu / số đơn PAID, làm tròn đến đồng. Tỷ lệ hủy = số đơn CANCELLED / tổng số đơn trong khoảng. Các quy tắc này cần nhóm xác nhận trước nghiệm thu báo cáo tài chính.
 
 Kiểm thử HTTP dùng ba đơn giả để đối chiếu KPI, CSV tổng hợp và CSV từng đơn, trạng thái không hợp lệ và quyền truy cập. Kiểm thử PostgreSQL sử dụng database riêng.
+
+## Minh chứng giao diện
+
+Ngày 30/11/2026, tài khoản chủ shop mở trang tổng quan và xem danh sách sản phẩm bán chạy từ dữ liệu đơn hàng thử. Khách hàng không được phép gọi các API báo cáo quản trị.
+
+![Bảng sản phẩm bán chạy theo khoảng ngày](evidence/task-114.png)
