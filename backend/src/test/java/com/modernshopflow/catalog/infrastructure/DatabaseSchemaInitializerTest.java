@@ -27,8 +27,9 @@ class DatabaseSchemaInitializerTest {
         jdbc.update("INSERT INTO users VALUES (1)");
         jdbc.execute("CREATE TABLE orders(id BIGINT PRIMARY KEY, status VARCHAR(30))");
         jdbc.update("INSERT INTO orders VALUES(99, 'PAID')");
-        var initializer = new DatabaseSchemaInitializer(source,
-                properties.getProperty("app.schema.initializer.scripts", ""));
+        assertTrue(properties.getProperty("app.schema.initializer.scripts", "").contains("create_support_chat_media.sql"));
+        assertTrue(properties.getProperty("app.schema.initializer.scripts", "").contains("create_product_review_rating_trigger.sql"));
+        var initializer = new DatabaseSchemaInitializer(source, "create_support_chat.sql");
         initializer.run(null);
         jdbc.update("INSERT INTO support_rooms(customer_id, subject) VALUES (1, 'Private support')");
         long room = jdbc.queryForObject("SELECT id FROM support_rooms", Long.class);

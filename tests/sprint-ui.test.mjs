@@ -6,10 +6,13 @@ import { loadSource } from './load-source.mjs';
 function view(file, api, props = {}) {
   const mounted = [], unmounted = [];
   globalThis.document = { hidden: false, querySelector: () => null };
+  globalThis.window = { location: { origin: 'http://localhost:5173' }, dispatchEvent() {} };
+  globalThis.WebSocket = class { close() {} };
   const result = loadSource(`src/views/${file}.vue`, { vueSetup: true, imports: {
     vue: { ...vue, onMounted: fn => mounted.push(fn), onUnmounted: fn => unmounted.push(fn), watch: () => {} },
     'lucide-vue-next': {},
     '../api/workspace': { workspaceApi: api },
+    '../api/httpClient': { apiBaseUrl: '' },
     '../api/shopflowApi': { shopflowApi: api, roleLabels: {} },
     '../auth/session': { dataSource: 'api', currentUser: vue.ref({ userId: 1, role: 'CUSTOMER' }) },
     '../data': { money: String },

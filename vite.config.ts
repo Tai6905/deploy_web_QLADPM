@@ -15,6 +15,7 @@ export default defineConfig(({ mode }) => {
   const proxy = {
     "/api": backendProxy,
     "/admin": backendProxy,
+    "/ws": { ...backendProxy, ws: true },
     "/products": spaAwareProxy,
     "/categories": backendProxy,
     "/dashboard": backendProxy,

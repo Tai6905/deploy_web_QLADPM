@@ -32,6 +32,10 @@ class AuthHttpIntegrationTest {
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                 new org.springframework.core.io.ClassPathResource("db/migration/create_support_chat.sql")).execute(jdbc.getDataSource());
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.ClassPathResource("db/migration/create_support_chat_media.sql")).execute(jdbc.getDataSource());
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.ClassPathResource("db/migration/create_support_chat_reads.sql")).execute(jdbc.getDataSource());
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                 new org.springframework.core.io.ClassPathResource("account-history-schema.sql")).execute(jdbc.getDataSource());
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                 new org.springframework.core.io.ClassPathResource("storefront-schema.sql")).execute(jdbc.getDataSource());
@@ -625,6 +629,70 @@ class AuthHttpIntegrationTest {
             assertTrue(paths.get(path).has("get"));
             assertTrue(paths.get(path).has("post"));
         }
+    }
+
+    @Test void supportWebSocketSharesHistoryWithRestAndRejectsOtherCustomers() throws Exception {
+        var buyer = user("CUSTOMER"); var customer = client(); login(customer, buyer.getEmail());
+        var agent = user("SHOP_OWNER"); var staff = client(); login(staff, agent.getEmail());
+        var created = request(customer, "/api/chat/rooms", "POST", "{\"subject\":\"Help\"}", csrf(customer));
+        long room = json.readTree(created.body()).get("id").asLong();
+        String uri = "ws://localhost:" + port + "/ws/support?roomId=" + room;
+        var received = new java.util.concurrent.LinkedBlockingQueue<String>();
+        var listener = new java.net.http.WebSocket.Listener() {
+            @Override public java.util.concurrent.CompletionStage<?> onText(java.net.http.WebSocket ws, CharSequence data, boolean last) {
+                received.add(data.toString()); ws.request(1); return null;
+            }
+        };
+        var socket = customer.newWebSocketBuilder().header("Origin", "http://localhost:5173")
+                .buildAsync(URI.create(uri), listener).get(10, java.util.concurrent.TimeUnit.SECONDS);
+        try {
+            String path = "/api/chat/rooms/" + room + "/messages";
+            assertEquals(200, request(staff, path, "POST", "{\"body\":\"Hello buyer\"}", csrf(staff)).statusCode());
+            String event = received.poll(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertNotNull(event);
+            assertEquals("Hello buyer", json.readTree(event).get("message").get("body").asText());
+            long messageId = json.readTree(event).get("message").get("id").asLong();
+            assertEquals(1, json.readTree(request(customer, "/api/chat/unread", "GET", null, null).body()).get("count").asLong());
+            assertEquals(200, request(customer, "/api/chat/rooms/" + room + "/read", "POST", "{\"lastMessageId\":" + messageId + "}", csrf(customer)).statusCode());
+            assertEquals(0, json.readTree(request(customer, "/api/chat/unread", "GET", null, null).body()).get("count").asLong());
+            socket.sendText("{\"type\":\"send\",\"body\":\"Hello shop\"}", true).join();
+            String reply = received.poll(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertNotNull(reply);
+            assertEquals("Hello shop", json.readTree(reply).get("message").get("body").asText());
+            assertTrue(request(staff, path, "GET", null, null).body().contains("Hello shop"));
+            byte[] image = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
+            String media = "/api/chat/rooms/" + room + "/media";
+            var upload = HttpRequest.newBuilder(URI.create("http://localhost:" + port + media))
+                    .header("Content-Type", "image/png").header("X-XSRF-TOKEN", csrf(staff))
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(image)).build();
+            var invalidImage = HttpRequest.newBuilder(URI.create("http://localhost:" + port + media))
+                    .header("Content-Type", "image/png").header("X-XSRF-TOKEN", csrf(staff))
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[20])).build();
+            assertEquals(400, staff.send(invalidImage, HttpResponse.BodyHandlers.discarding()).statusCode());
+            var tooLarge = HttpRequest.newBuilder(URI.create("http://localhost:" + port + media))
+                    .header("Content-Type", "image/png").header("X-XSRF-TOKEN", csrf(staff))
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[3 * 1024 * 1024 + 1])).build();
+            assertEquals(400, staff.send(tooLarge, HttpResponse.BodyHandlers.discarding()).statusCode());
+            var uploaded = staff.send(upload, HttpResponse.BodyHandlers.ofString());
+            assertEquals(201, uploaded.statusCode(), uploaded.body());
+            String imageUrl = json.readTree(uploaded.body()).get("attachmentUrl").asText();
+            String imageEvent = received.poll(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertNotNull(imageEvent);
+            assertEquals(imageUrl, json.readTree(imageEvent).get("message").get("attachmentUrl").asText());
+            var imageRequest = HttpRequest.newBuilder(URI.create("http://localhost:" + port + imageUrl)).GET().build();
+            assertArrayEquals(image, customer.send(imageRequest, HttpResponse.BodyHandlers.ofByteArray()).body());
+            var otherUser = user("CUSTOMER"); var other = client(); login(other, otherUser.getEmail());
+            assertEquals(403, other.send(imageRequest, HttpResponse.BodyHandlers.discarding()).statusCode());
+            var closed = new java.util.concurrent.CompletableFuture<Integer>();
+            var otherSocket = other.newWebSocketBuilder().header("Origin", "http://localhost:5173")
+                    .buildAsync(URI.create(uri), new java.net.http.WebSocket.Listener() {
+                        @Override public java.util.concurrent.CompletionStage<?> onClose(java.net.http.WebSocket ws, int status, String reason) {
+                            closed.complete(status); return null;
+                        }
+                    }).get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(1008, closed.get(10, java.util.concurrent.TimeUnit.SECONDS));
+            otherSocket.abort();
+        } finally { socket.abort(); }
     }
 
     @Test void chatIsPrivatePersistsRepliesAndSupportsOlderAndIncrementalMessageCursors() throws Exception {

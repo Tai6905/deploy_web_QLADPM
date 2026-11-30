@@ -37,6 +37,8 @@ public class DatabaseSchemaInitializer implements ApplicationRunner {
             "add_instrument_specifications.sql",
             "add_order_cancellations.sql",
             "create_support_chat.sql",
+            "create_support_chat_media.sql",
+            "create_support_chat_reads.sql",
             "create_review_order_items_and_media.sql",
             "create_product_review_rating_trigger.sql");
 

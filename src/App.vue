@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import { useCart } from "./cart";
+import ChatUnreadBadge from "./components/ChatUnreadBadge.vue";
 import TopProductsReport from "./components/TopProductsReport.vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -1652,6 +1653,7 @@ function finishPageTransition() {
           >
             <component :is="item.icon" :size="18" :stroke-width="1.8" />
             <span>{{ item.title }}</span>
+            <ChatUnreadBadge v-if="item.page === 'chat'" />
             <span
               v-if="item.page === 'orders' && pendingOrders"
               class="nav-count"

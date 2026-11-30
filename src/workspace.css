@@ -47,6 +47,7 @@
 .chat-more { align-self: center; }
 .chat-composer { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; padding: 18px 24px; border-top: 1px solid #dfe7e1; }
 .chat-composer textarea { resize: vertical; max-height: 180px; }
+.chat-composer .chat-image-input { grid-column: 1/-1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chat-composer small { grid-column: 1/-1; font-size: .8rem; color: #5f7165; }
 .chat-welcome { margin: auto; padding: 40px; text-align: center; max-width: 520px; }
 .return-reason { max-width: 360px; overflow-wrap: anywhere; white-space: normal; }
