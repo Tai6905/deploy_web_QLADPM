@@ -47,7 +47,7 @@ public class ReturnRepository {
         return jdbc.query(
                 """
                 SELECT oi.id AS order_item_id, oi.product_id, oi.variant_id, oi.product_name, oi.quantity,
-                       COALESCE(SUM(CASE WHEN rr.status IN ('REQUESTED', 'APPROVED', 'RESTOCKED')
+                       COALESCE(SUM(CASE WHEN rr.status IN ('REQUESTED', 'APPROVED', 'RESTOCKED', 'RETURNING', 'COMPLETED')
                                          THEN rri.quantity ELSE 0 END), 0)::INT AS returned_quantity
                 FROM order_items oi
                 LEFT JOIN return_request_items rri ON rri.order_item_id = oi.id

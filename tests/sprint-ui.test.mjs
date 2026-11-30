@@ -109,3 +109,18 @@ test('chat and voucher routes enforce their respective roles', () => {
   for (const role of ['CUSTOMER', 'SALES_STAFF', 'SHOP_OWNER']) assert.equal(canAccessPage('chat', role), true);
   assert.equal(canAccessPage('chat', 'WAREHOUSE'), false);
 });
+
+
+test('integrated chat accepts HTTPS images and its protected media paths', () => {
+  const { app } = view('ChatRoomPage', {});
+  assert.equal(app.attachmentSource('https://example.invalid/proof.png'), 'https://example.invalid/proof.png');
+  assert.equal(app.attachmentSource('/api/chat/rooms/1/media/2'), '/api/chat/rooms/1/media/2');
+  assert.equal(app.attachmentSource('javascript:alert(1)'), '');
+});
+
+test('integrated return lifecycle labels preserve returning and completed states', () => {
+  const { toReturnView } = loadSource('src/api/viewModels.ts');
+  const input = { id: 1, orderId: 2, reason: 'Test', restockable: true, items: [], createdAt: '', updatedAt: '' };
+  assert.equal(toReturnView({ ...input, status: 'RETURNING' }).status, 'Đang gửi trả');
+  assert.equal(toReturnView({ ...input, status: 'COMPLETED' }).status, 'Đã hoàn tất');
+});

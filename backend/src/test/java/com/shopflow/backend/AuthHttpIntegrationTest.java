@@ -45,6 +45,9 @@ class AuthHttpIntegrationTest {
                 new org.springframework.core.io.ClassPathResource("db/migration/add_order_cancellations.sql")).execute(jdbc.getDataSource());
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                 new org.springframework.core.io.ClassPathResource("db/migration/create_review_order_items_and_media.sql")).execute(jdbc.getDataSource());
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.ClassPathResource("db/migration/create_user_profile_tables.sql"),
+                new org.springframework.core.io.ClassPathResource("db/migration/integrate_backend_features.sql")).execute(jdbc.getDataSource());
     }
     com.shopflow.backend.entity.User user(String role) {
         var result = auth.registerUser(UUID.randomUUID() + "@example.invalid", password, "Regression " + role);
@@ -80,6 +83,104 @@ class AuthHttpIntegrationTest {
     void login(HttpClient client, String email) throws Exception {
         var response = request(client, "/api/auth/login", "POST", "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}", null);
         assertEquals(200, response.statusCode(), response.body());
+    }
+
+    @Test void unifiedProfileUsesSessionIdentityAndCanonicalAccountFields() throws Exception {
+        var customer=user("CUSTOMER"); var other=user("CUSTOMER");var buyer=client();login(buyer,customer.getEmail());
+        String path="/users/"+customer.getId()+"/profile";
+        assertEquals(403,request(buyer,"/users/"+other.getId()+"/profile","GET",null,null).statusCode());
+        var saved=request(buyer,path,"PATCH","{\"displayName\":\"Updated buyer\",\"phone\":\"0901234567\",\"dateOfBirth\":\"2000-02-29\",\"avatarUrl\":\"https://example.invalid/avatar.png\"}",csrf(buyer));
+        assertEquals(200,saved.statusCode(),saved.body());
+        assertEquals("2000-02-29",json.readTree(saved.body()).get("dateOfBirth").asText());
+        assertEquals("Updated buyer",json.readTree(request(buyer,"/api/account","GET",null,null).body()).get("displayName").asText());
+        assertEquals(customer.getEmail(),json.readTree(saved.body()).get("email").asText());
+        assertEquals(400,request(buyer,path,"PATCH","{\"dateOfBirth\":\"2099-01-01\"}",csrf(buyer)).statusCode());
+        assertEquals(400,request(buyer,path,"PATCH","{\"avatarUrl\":\"javascript:alert(1)\"}",csrf(buyer)).statusCode());
+        assertEquals(400,request(buyer,"/users/"+customer.getId()+"/change-password","POST","{\"currentPassword\":\"incorrect\",\"newPassword\":\"ValidPass123\",\"confirmPassword\":\"ValidPass123\"}",csrf(buyer)).statusCode());
+    }
+
+    @Test void unifiedSearchKeepsAdvancedFiltersAndPaginationPublic() throws Exception {
+        long product=checkoutProduct();
+        long category=jdbc.queryForObject("SELECT category_id FROM products WHERE id=?",Long.class,product);
+        var guest=client();
+        var suggestions=request(guest,"/search/autocomplete?q=Product&limit=5","GET",null,null);
+        assertEquals(200,suggestions.statusCode(),suggestions.body());
+        assertEquals(400,request(guest,"/search/autocomplete?q=Product&limit=-1","GET",null,null).statusCode());
+        String filter="/products/filter?categoryIds="+category+"&minPrice=0&maxPrice=30000&inStock=true&size=1";
+        var response=request(guest,filter,"GET",null,null);
+        assertEquals(200,response.statusCode(),response.body());
+        assertEquals(product,json.readTree(response.body()).get("items").get(0).get("id").asLong());
+        var empty=request(guest,filter+"&page=99","GET",null,null);
+        assertEquals(200,empty.statusCode(),empty.body());
+        assertEquals(1,json.readTree(empty.body()).get("totalItems").asLong());
+    }
+
+    @Test void unifiedConversationsShareRoomsMessagesAndReadCursors() throws Exception {
+        var customer=user("CUSTOMER");var outsider=user("CUSTOMER");var seller=user("SALES_STAFF");var warehouse=user("WAREHOUSE");
+        var buyer=client();login(buyer,customer.getEmail());var other=client();login(other,outsider.getEmail());
+        var support=client();login(support,seller.getEmail());var stock=client();login(stock,warehouse.getEmail());
+        long foreign=seedOrder(outsider.getId());
+        assertEquals(404,request(buyer,"/conversations","POST","{\"relatedOrderId\":"+foreign+"}",csrf(buyer)).statusCode());
+        var opened=request(buyer,"/conversations","POST","{\"subject\":\"Support\",\"firstMessage\":{\"messageType\":\"TEXT\",\"content\":\"New shared chat\"}}",csrf(buyer));
+        assertEquals(201,opened.statusCode(),opened.body());long room=json.readTree(opened.body()).get("id").asLong();
+        String thread="/conversations/"+room+"/messages";
+        assertEquals(403,request(other,thread,"GET",null,null).statusCode());
+        assertEquals(403,request(buyer,"/conversations?isAdmin=true","GET",null,null).statusCode());
+        assertEquals(403,request(stock,"/conversations","GET",null,null).statusCode());
+        assertEquals(403,request(buyer,"/conversations/"+room+"/assign?adminId="+seller.getId(),"PATCH","{}",csrf(buyer)).statusCode());
+        assertEquals(204,request(support,"/conversations/"+room+"/assign?adminId="+seller.getId(),"PATCH","{}",csrf(support)).statusCode());
+        assertEquals(201,request(support,thread,"POST","{\"messageType\":\"TEXT\",\"content\":\"Staff reply\"}",csrf(support)).statusCode());
+        var canonical=json.readTree(request(buyer,"/api/chat/rooms/"+room+"/messages","GET",null,null).body());
+        assertEquals("Staff reply",canonical.get(canonical.size()-1).get("body").asText());
+        assertEquals(1,json.readTree(request(buyer,"/api/chat/unread","GET",null,null).body()).get("count").asLong());
+        assertEquals(200,request(buyer,thread,"GET",null,null).statusCode());
+        assertEquals(0,json.readTree(request(buyer,"/api/chat/unread","GET",null,null).body()).get("count").asLong());
+        assertEquals(204,request(support,"/conversations/"+room+"/resolve","PATCH","{}",csrf(support)).statusCode());
+        assertEquals(200,request(buyer,"/api/chat/rooms/"+room+"/messages","POST","{\"body\":\"Reopen shared room\"}",csrf(buyer)).statusCode());
+        assertFalse(jdbc.queryForObject("SELECT resolved FROM support_rooms WHERE id=?",Boolean.class,room));
+    }
+
+    @Test void unifiedReturnsUseExistingLineAccountingAndEnforceOwnership() throws Exception {
+        var customer=user("CUSTOMER");var outsider=user("CUSTOMER");var owner=user("SHOP_OWNER");
+        var buyer=client();login(buyer,customer.getEmail());var admin=client();login(admin,owner.getEmail());
+        long order=seedOrder(customer.getId()),foreign=seedOrder(outsider.getId());
+        jdbc.update("UPDATE orders SET delivery_status='DELIVERED' WHERE id IN (?,?)",order,foreign);
+        assertEquals(404,request(buyer,"/return-requests","POST","{\"orderId\":"+foreign+",\"requestType\":\"RETURN\",\"reason\":\"Wrong item\"}",csrf(buyer)).statusCode());
+        String payload="{\"orderId\":"+order+",\"requestType\":\"RETURN\",\"reason\":\"Wrong item\",\"attachmentUrls\":[\"https://example.invalid/proof.png\"]}";
+        var created=request(buyer,"/return-requests","POST",payload,csrf(buyer));
+        assertEquals(201,created.statusCode(),created.body());long id=json.readTree(created.body()).get("id").asLong();
+        assertEquals("REQUESTED",jdbc.queryForObject("SELECT status FROM return_requests WHERE id=?",String.class,id));
+        assertEquals(2,jdbc.queryForObject("SELECT quantity FROM return_request_items WHERE return_id=?",Integer.class,id));
+        assertEquals(409,request(buyer,"/return-requests","POST",payload,csrf(buyer)).statusCode());
+        String review="/admin/return-requests/"+id+"/review";
+        assertEquals(403,request(buyer,review,"PATCH","{\"newStatus\":\"APPROVED\",\"restockable\":true}",csrf(buyer)).statusCode());
+        assertEquals(200,request(admin,review,"PATCH","{\"newStatus\":\"APPROVED\",\"restockable\":true}",csrf(admin)).statusCode());
+        assertEquals(200,request(admin,review,"PATCH","{\"newStatus\":\"RETURNING\"}",csrf(admin)).statusCode());
+        assertEquals(400,request(admin,review,"PATCH","{\"newStatus\":\"COMPLETED\",\"refundAmount\":50001,\"refundMethod\":\"COD\"}",csrf(admin)).statusCode());
+        assertEquals(200,request(admin,review,"PATCH","{\"newStatus\":\"COMPLETED\",\"refundAmount\":50000,\"refundMethod\":\"COD\"}",csrf(admin)).statusCode());
+        assertEquals(409,request(buyer,"/return-requests","POST",payload,csrf(buyer)).statusCode());
+        var detail=request(buyer,"/api/account/orders/"+order,"GET",null,null);
+        assertEquals(0,json.readTree(detail.body()).get("returnableItems").get(0).get("returnableQuantity").asInt());
+        assertEquals("SUCCESS",jdbc.queryForObject("SELECT status FROM payment_attempts WHERE order_id=?",String.class,order));
+        long expired=seedOrder(customer.getId());
+        jdbc.update("UPDATE orders SET delivery_status='DELIVERED',updated_at=? WHERE id=?",java.time.OffsetDateTime.now().minusDays(8),expired);
+        assertEquals(409,request(buyer,"/return-requests","POST",payload.replace("\"orderId\":"+order,"\"orderId\":"+expired),csrf(buyer)).statusCode());
+    }
+
+    @Test void unifiedTrackingKeepsPaymentStateAndProtectsCustomerHistory() throws Exception {
+        var customer=user("CUSTOMER");var outsider=user("CUSTOMER");var seller=user("SALES_STAFF");
+        var buyer=client();login(buyer,customer.getEmail());var support=client();login(support,seller.getEmail());
+        long order=seedOrder(customer.getId()),foreign=seedOrder(outsider.getId());
+        var list=request(buyer,"/api/account/tracking-orders","GET",null,null);
+        assertEquals(200,list.statusCode(),list.body());
+        assertEquals(order,json.readTree(list.body()).get("items").get(0).get("id").asLong());
+        assertEquals("CONFIRMED",json.readTree(list.body()).get("items").get(0).get("status").asText());
+        assertEquals(404,request(buyer,"/api/account/tracking-orders/"+foreign,"GET",null,null).statusCode());
+        assertEquals(403,request(buyer,"/api/tracking/orders/"+foreign,"GET",null,null).statusCode());
+        var detail=request(support,"/api/tracking/orders/"+order,"GET",null,null);
+        assertEquals(200,detail.statusCode(),detail.body());
+        assertEquals("PAID",jdbc.queryForObject("SELECT status FROM orders WHERE id=?",String.class,order));
+        assertEquals(403,request(buyer,"/notifications?userId="+outsider.getId(),"GET",null,null).statusCode());
     }
 
     @Test void instrumentFiltersApplyBeforePaginationAndRejectIncompatibleSpecifications() throws Exception {
@@ -250,6 +351,8 @@ class AuthHttpIntegrationTest {
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM voucher_usages WHERE order_id=?",Integer.class,order));
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM stock_movements WHERE reference_id=? AND movement_type='ORDER_CANCELLED_RELEASE'",Integer.class,order));
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM order_cancellations WHERE order_id=?",Integer.class,order));
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE order_id=?",Integer.class,order));
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM order_status_history WHERE order_id=? AND new_status='CANCELLED'",Integer.class,order));
         String reference=body.get("orderRef").asText();
         assertEquals(409,request(browser,"/orders/"+reference+"/payments","POST","{\"result\":\"SUCCESS\"}",csrf(browser)).statusCode());
     }
@@ -264,6 +367,7 @@ class AuthHttpIntegrationTest {
         assertEquals(10,jdbc.queryForObject("SELECT quantity FROM inventory_items WHERE variant_id=(SELECT id FROM product_variants WHERE product_id=?)",Integer.class,product));
         assertEquals(409,request(operator,"/orders/"+order+"/delivery","PATCH","{\"toStatus\":\"SHIPPED\"}",csrf(operator)).statusCode());
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE id=? AND (status='PAID' OR (status='PENDING_PAYMENT' AND payment_method='COD'))",Integer.class,order));
+        assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE order_id=?",Integer.class,order));
     }
     @Test void paidCardAndBankOrdersGetSimulatedRefundWithoutChangingOriginalChargeTimestamp() throws Exception {
         var customer=user("CUSTOMER");var browser=client();login(browser,customer.getEmail());

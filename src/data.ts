@@ -47,7 +47,7 @@ export type ReturnRequest = {
   order: string;
   customer: string;
   reason: string;
-  status: "Chờ xử lý" | "Đã chấp nhận" | "Đã nhập kho" | "Đã từ chối";
+  status: "Chờ xử lý" | "Đã chấp nhận" | "Đã nhập kho" | "Đã từ chối" | "Đang gửi trả" | "Đã hoàn tất";
 };
 
 export const retiredCatalogSkus: string[] = [

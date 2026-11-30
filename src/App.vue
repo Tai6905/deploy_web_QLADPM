@@ -1157,22 +1157,24 @@ async function setReturnStatus(
       notify("Không tìm thấy mã yêu cầu đổi trả trên máy chủ.");
       return;
     }
-    const statusMap: Record<
+    const statusMap: Partial<Record<
       ReturnRequest["status"],
       "APPROVED" | "REJECTED" | "RESTOCKED"
-    > = {
+    >> = {
       "Chờ xử lý": "APPROVED",
       "Đã chấp nhận": "APPROVED",
       "Đã nhập kho": "RESTOCKED",
       "Đã từ chối": "REJECTED",
     };
+    const targetStatus = statusMap[status];
+    if (!targetStatus) return;
     const restockable = status === "Đã chấp nhận" ? canRestock : status === "Đã nhập kho" ? true : undefined;
     if (status === "Đã chấp nhận" && restockable == null) return;
     returnMutationBusy.value = true;
     try {
       await shopflowApi.updateReturn(
         request.apiId,
-        statusMap[status],
+        targetStatus,
         restockable,
       );
       const [apiReturns, returnableOrders] = await Promise.all([

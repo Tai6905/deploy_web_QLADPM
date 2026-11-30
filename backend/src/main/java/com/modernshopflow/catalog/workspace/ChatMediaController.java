@@ -49,7 +49,7 @@ public class ChatMediaController {
             var statement = connection.prepareStatement("INSERT INTO support_message_media(message_id,content_type,content) VALUES(?,?,?)", new String[]{"id"});
             statement.setLong(1, messageId); statement.setString(2, type); statement.setBytes(3, bytes); return statement;
         }, media);
-        jdbc.update("UPDATE support_rooms SET updated_at=CURRENT_TIMESTAMP WHERE id=?", roomId);
+        jdbc.update("UPDATE support_rooms SET resolved=FALSE,updated_at=CURRENT_TIMESTAMP WHERE id=?", roomId);
         return jdbc.queryForObject("SELECT created_at FROM support_messages WHERE id=?", (rs, row) ->
                 new ChatController.Message(messageId, roomId, user.getId(), user.getDisplayName(), "[Ảnh]",
                         rs.getObject("created_at", java.time.OffsetDateTime.class), "/api/chat/rooms/" + roomId + "/media/" + media.getKey().longValue()), messageId);

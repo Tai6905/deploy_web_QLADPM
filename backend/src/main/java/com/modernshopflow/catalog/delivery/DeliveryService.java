@@ -14,8 +14,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DeliveryService {
     private final DeliveryRepository repository;
+    private final com.modernshopflow.catalog.orders.OrderTrackingEvents tracking;
 
-    public DeliveryService(DeliveryRepository repository) {
+    public DeliveryService(DeliveryRepository repository, com.modernshopflow.catalog.orders.OrderTrackingEvents tracking) {
+        this.tracking=tracking;
         this.repository = repository;
     }
 
@@ -62,8 +64,10 @@ public class DeliveryService {
             if(cash) repository.collectCash(orderId);
         }
 
+        String before=tracking.current(orderId);
         repository.updateStatus(orderId, target);
         repository.addHistory(orderId, order.deliveryStatus(), target);
+        tracking.record(orderId,before,tracking.current(orderId),"delivery",null);
         return repository.get(orderId);
     }
 }

@@ -76,7 +76,7 @@ public class ChatController {
         List<Message> result=new ArrayList<>(jdbc.query("SELECT m.*,u.display_name,(SELECT a.id FROM support_message_media a WHERE a.message_id=m.id) AS attachment_id FROM support_messages m JOIN users u ON u.id=m.sender_id WHERE m.room_id=? AND m.id>?"
             +(beforeId>0?" AND m.id<?":"")+" ORDER BY m.id "+(newest?"DESC":"ASC")+" LIMIT 100",
             (rs,row)->new Message(rs.getLong("id"),rs.getLong("room_id"),rs.getLong("sender_id"),rs.getString("display_name"),
-                rs.getString("body"),rs.getObject("created_at",OffsetDateTime.class),rs.getObject("attachment_id") == null ? null : "/api/chat/rooms/"+id+"/media/"+rs.getLong("attachment_id")),beforeId>0?new Object[]{id,afterId,beforeId}:new Object[]{id,afterId}));
+                rs.getString("body"),rs.getObject("created_at",OffsetDateTime.class),rs.getObject("attachment_id") == null ? rs.getString("link_attachment_url") : "/api/chat/rooms/"+id+"/media/"+rs.getLong("attachment_id")),beforeId>0?new Object[]{id,afterId,beforeId}:new Object[]{id,afterId}));
         if (newest) Collections.reverse(result);
         return result;
     }
@@ -87,7 +87,7 @@ public class ChatController {
         jdbc.update(connection->{var statement=connection.prepareStatement("INSERT INTO support_messages(room_id,sender_id,body) VALUES(?,?,?)",new String[]{"id"});
             statement.setLong(1,id);statement.setLong(2,user.getId());statement.setString(3,input.body().trim());return statement;},key);
         if (key.getKey()==null) throw new IllegalStateException("Message ID was not returned");
-        jdbc.update("UPDATE support_rooms SET updated_at=CURRENT_TIMESTAMP WHERE id=?",id);
+        jdbc.update("UPDATE support_rooms SET resolved=FALSE,updated_at=CURRENT_TIMESTAMP WHERE id=?",id);
         return jdbc.queryForObject("SELECT created_at FROM support_messages WHERE id=?",(rs,row)->new Message(key.getKey().longValue(),id,user.getId(),user.getDisplayName(),input.body().trim(),rs.getObject("created_at",OffsetDateTime.class),null),key.getKey().longValue());
     }
 }

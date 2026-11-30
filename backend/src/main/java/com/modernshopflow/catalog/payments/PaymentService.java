@@ -17,9 +17,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PaymentService {
     private final PaymentRepository repository;
+    private final com.modernshopflow.catalog.orders.OrderTrackingEvents tracking;
     private final com.modernshopflow.catalog.checkout.VoucherService vouchers;
 
-    public PaymentService(PaymentRepository repository,com.modernshopflow.catalog.checkout.VoucherService vouchers) {
+    public PaymentService(PaymentRepository repository,com.modernshopflow.catalog.checkout.VoucherService vouchers,com.modernshopflow.catalog.orders.OrderTrackingEvents tracking) {
+        this.tracking=tracking;
         this.repository = repository;
         this.vouchers=vouchers;
     }
@@ -66,7 +68,9 @@ public class PaymentService {
         if ("SUCCESS".equals(result)) {
             repository.commitHolds(holds, order.id());
             repository.updatePayment(attempt.id(), "SUCCESS", null);
+            String before=tracking.current(order.id());
             repository.updateOrderStatus(order.id(), "PAID");
+            tracking.record(order.id(),before,tracking.current(order.id()),"payment",null);
         } else {
             repository.releaseHolds(holds, order.id(), request.failureReason().trim());
             repository.updatePayment(attempt.id(), result, request.failureReason().trim());

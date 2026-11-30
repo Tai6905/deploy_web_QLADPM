@@ -23,13 +23,15 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/account/orders")
 public class CustomerOrderController {
     private final AccountService accounts;
+    private final com.modernshopflow.catalog.returns.ReturnEligibility eligibility;
     private final OrderService orders;
     private final DeliveryRepository deliveries;
     private final ReturnRepository returnRepository;
     private final ReturnService returns;
     private final com.modernshopflow.catalog.orders.OrderCancellationService cancellations;
     public CustomerOrderController(AccountService accounts, OrderService orders, DeliveryRepository deliveries,
-            ReturnRepository returnRepository, ReturnService returns, com.modernshopflow.catalog.orders.OrderCancellationService cancellations) {
+            ReturnRepository returnRepository, ReturnService returns, com.modernshopflow.catalog.orders.OrderCancellationService cancellations, com.modernshopflow.catalog.returns.ReturnEligibility eligibility) {
+        this.eligibility=eligibility;
         this.accounts = accounts; this.orders = orders; this.deliveries = deliveries;
         this.returnRepository = returnRepository; this.returns = returns;
         this.cancellations=cancellations;
@@ -52,6 +54,7 @@ public class CustomerOrderController {
     @PostMapping("/{id}/returns") @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     public ReturnResponse requestReturn(Authentication authentication, @PathVariable long id, @Valid @RequestBody CustomerReturn request) {
         orders.getMine(id, accounts.requireUser(authentication).getId());
+        eligibility.requireWithinWindow(id);
         return returns.create(new CreateReturnRequest(id, request.reason(), request.items()));
     }
     public record CustomerReturn(@NotBlank @Size(max = 500) String reason,

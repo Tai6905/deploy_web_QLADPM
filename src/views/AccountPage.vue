@@ -22,7 +22,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString("vi-VN") : "—";
 const deliveryLabels: Record<string, string> = { NONE: "Chờ chuẩn bị", PREPARING: "Đang chuẩn bị", SHIPPED: "Đang giao hàng", DELIVERED: "Đã giao hàng" };
 const orderLabels: Record<string, string> = { PENDING_PAYMENT: "Chờ thanh toán", PAID: "Đã thanh toán", PAYMENT_FAILED: "Thanh toán chưa thành công", CANCELLED: 'Đã hủy' };
-const returnLabels: Record<string, string> = { REQUESTED: "Đang chờ cửa hàng duyệt", APPROVED: "Đã chấp nhận", RESTOCKED: "Đã hoàn hàng vào kho", REJECTED: "Đã từ chối" };
+const returnLabels: Record<string, string> = { REQUESTED: "Đang chờ cửa hàng duyệt", APPROVED: "Đã chấp nhận", RESTOCKED: "Đã hoàn hàng vào kho", RETURNING: "Đang gửi hàng trả", COMPLETED: "Đã hoàn tất", REJECTED: "Đã từ chối" };
 const steps = ["NONE", "PREPARING", "SHIPPED", "DELIVERED"];
 const deliveryStep = computed(() => steps.indexOf(detail.value?.order.deliveryStatus || "NONE"));
 

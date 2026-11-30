@@ -88,7 +88,7 @@ public class ReturnService {
             }
             case "RESTOCKED" -> {
                 requireAnyRole(roles, "ROLE_WAREHOUSE", "ROLE_SHOP_OWNER");
-                if (!"APPROVED".equals(current.status()) || !Boolean.TRUE.equals(current.restockable())) {
+                if (!Set.of("APPROVED","RETURNING","COMPLETED").contains(current.status()) || !Boolean.TRUE.equals(current.restockable())) {
                     throw new CatalogConflictException("Only approved restockable returns can be restocked");
                 }
                 var items = repository.listItems(returnId).stream()

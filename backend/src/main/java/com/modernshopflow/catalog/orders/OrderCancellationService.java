@@ -19,8 +19,10 @@ public class OrderCancellationService {
     private final OrderRepository orders;
     private final PaymentRepository payments;
     private final VoucherService vouchers;
+    private final OrderTrackingEvents tracking;
 
-    public OrderCancellationService(JdbcTemplate jdbc, OrderRepository orders, PaymentRepository payments, VoucherService vouchers) {
+    public OrderCancellationService(JdbcTemplate jdbc, OrderRepository orders, PaymentRepository payments, VoucherService vouchers,OrderTrackingEvents tracking) {
+        this.tracking=tracking;
         this.jdbc=jdbc; this.orders=orders; this.payments=payments; this.vouchers=vouchers;
     }
 
@@ -86,7 +88,9 @@ public class OrderCancellationService {
         vouchers.release(id);
         jdbc.update("INSERT INTO order_cancellations(order_id,reason,cancelled_by,actor_kind,previous_status,previous_delivery_status,payment_outcome,refund_amount) VALUES(?,?,?,?,?,?,?,?)",
                 id,clean,actorId,actorKind,order.status(),order.deliveryStatus(),paid?"SIMULATED_REFUND":"NOT_CHARGED",paid?payment.amount():0);
+        String before=tracking.current(id);
         payments.updateOrderStatus(id,"CANCELLED");
+        tracking.record(id,before,"CANCELLED",String.valueOf(actorId),clean);
         return orders.findOrder(id);
     }
     private record LockedOrder(String status,String deliveryStatus,long totalAmount) {}

@@ -100,14 +100,11 @@ export function toDeliveryOrder(delivery: DeliveryOrder): Order {
 }
 
 export function toReturnView(item: ApiReturnRequest): ReturnRequest {
-  const status: ReturnRequest["status"] =
-    item.status === "REQUESTED"
-      ? "Chờ xử lý"
-      : item.status === "APPROVED"
-        ? "Đã chấp nhận"
-        : item.status === "RESTOCKED"
-          ? "Đã nhập kho"
-          : "Đã từ chối";
+  const statuses: Record<ApiReturnRequest['status'], ReturnRequest['status']> = {
+    REQUESTED: 'Chờ xử lý', APPROVED: 'Đã chấp nhận', RESTOCKED: 'Đã nhập kho',
+    REJECTED: 'Đã từ chối', RETURNING: 'Đang gửi trả', COMPLETED: 'Đã hoàn tất',
+  };
+  const status = statuses[item.status];
   return {
     id: `RT-${item.id}`,
     createdAt: item.createdAt,

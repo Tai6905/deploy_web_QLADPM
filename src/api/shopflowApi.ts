@@ -182,7 +182,7 @@ export type DeliveryOrder = {
 export type ApiReturnRequest = {
   id: number;
   orderId: number;
-  status: "REQUESTED" | "APPROVED" | "RESTOCKED" | "REJECTED";
+  status: "REQUESTED" | "APPROVED" | "RESTOCKED" | "REJECTED" | "RETURNING" | "COMPLETED";
   reason: string | null;
   restockable: boolean | null;
   createdAt: string;

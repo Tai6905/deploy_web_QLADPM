@@ -40,7 +40,10 @@ public class DatabaseSchemaInitializer implements ApplicationRunner {
             "create_support_chat_media.sql",
             "create_support_chat_reads.sql",
             "create_review_order_items_and_media.sql",
-            "create_product_review_rating_trigger.sql");
+            "create_product_review_rating_trigger.sql",
+            "create_user_profile_tables.sql",
+            "integrate_backend_features.sql",
+            "create_fulltext_search_indexes.sql");
 
     private final DataSource dataSource;
     private final List<String> scripts;
@@ -124,7 +127,7 @@ public class DatabaseSchemaInitializer implements ApplicationRunner {
                 continue;
             }
             ClassPathResource script = new ClassPathResource("db/migration/" + scriptName);
-            if ("create_product_review_rating_trigger.sql".equals(scriptName)) {
+            if ("create_product_review_rating_trigger.sql".equals(scriptName) || "create_fulltext_search_indexes.sql".equals(scriptName)) {
                 ScriptUtils.executeSqlScript(connection, new org.springframework.core.io.support.EncodedResource(script),
                         false, false, "--", "@@", "/*", "*/");
             } else {
