@@ -43,7 +43,7 @@ public class ReviewController {
     }
     @PutMapping("/reviews")
     @Transactional
-    public ReviewInput save(@PathVariable long productId, Authentication auth, @Valid @RequestBody ReviewInput input) {
+    public SavedReview save(@PathVariable long productId, Authentication auth, @Valid @RequestBody ReviewInput input) {
         requireProduct(productId);
         var user = accounts.requireUser(auth);
         if (!"CUSTOMER".equals(user.getRole()) || !purchased(productId,user.getId())) throw new AccessDeniedException("Chỉ khách đã mua và nhận sản phẩm được đánh giá.");
@@ -55,7 +55,8 @@ public class ReviewController {
                           ORDER BY updated_at DESC,id DESC LIMIT 1)
                 """, input.rating(),input.comment().trim(),productId,user.getId());
         if (updated == 0) jdbc.update("INSERT INTO product_reviews(product_id,user_id,rating,comment) VALUES (?,?,?,?)", productId,user.getId(),input.rating(),input.comment().trim());
-        return new ReviewInput(input.rating(),input.comment().trim());
+        Long reviewId = jdbc.queryForObject("SELECT id FROM product_reviews WHERE product_id=? AND user_id=? ORDER BY updated_at DESC,id DESC LIMIT 1", Long.class, productId, user.getId());
+        return new SavedReview(input.rating(),input.comment().trim(),reviewId);
     }
     /** Contract endpoint: one review for each delivered order item. */
     @PostMapping("/reviews")
@@ -96,6 +97,7 @@ public class ReviewController {
             throw new CatalogNotFoundException("Product was not found");
     }
     public record ReviewInput(@NotNull @Min(1) @Max(5) Integer rating, @NotBlank @Size(max=2000) String comment) {}
+    public record SavedReview(Integer rating, String comment, Long reviewId) {}
     public record CreateReviewInput(@NotNull @Min(1) Long orderItemId, @NotNull @Min(1) @Max(5) Integer rating,
                                     @NotBlank @Size(max=2000) String comment) {}
     public record CreatedReview(long id, long productId, int rating, String comment, String status,

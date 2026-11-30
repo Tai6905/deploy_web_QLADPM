@@ -297,7 +297,7 @@ export interface ShopflowApi {
   placeCheckout(input: CheckoutRequest): Promise<OrderResponse>;
   getReviews(productId: number, page?: number): Promise<ApiPage<ProductReview>>;
   getReviewEligibility(productId: number): Promise<ReviewEligibility>;
-  saveReview(productId: number, input: { rating: number; comment: string }): Promise<void>;
+  saveReview(productId: number, input: { rating: number; comment: string }): Promise<{ reviewId: number }>;
   getProfile(): Promise<AccountProfile>;
   updateProfile(input: { displayName: string; phone: string | null }): Promise<AccountProfile>;
   changePassword(input: { currentPassword: string; newPassword: string }): Promise<void>;
@@ -356,7 +356,7 @@ export const shopflowApi: ShopflowApi = {
   updateProductContent: (id, input) => apiRequest<ProductDetail>(`/products/${id}/content`, { method: "PUT", body: JSON.stringify(input) }),
   getReviews: (id, page = 0) => apiRequest<ApiPage<ProductReview>>(`/products/${id}/reviews?page=${page}&size=6`),
   getReviewEligibility: (id) => apiRequest<ReviewEligibility>(`/products/${id}/review-eligibility`),
-  saveReview: (id, input) => apiRequest<void>(`/products/${id}/reviews`, { method: "PUT", body: JSON.stringify(input) }),
+  saveReview: (id, input) => apiRequest<{ reviewId: number }>(`/products/${id}/reviews`, { method: "PUT", body: JSON.stringify(input) }),
   getProfile: () => apiRequest<AccountProfile>("/api/account"),
   updateProfile: (input) => apiRequest<AccountProfile>("/api/account", { method: "PUT", body: JSON.stringify(input) }),
   changePassword: (input) => apiRequest<void>("/api/account/password", { method: "PUT", body: JSON.stringify(input) }),
