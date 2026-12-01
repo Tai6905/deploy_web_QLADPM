@@ -4,7 +4,7 @@ Tài liệu này là phần kỹ thuật để nhóm chọn lọc và đưa vào
 
 ## 1. Vai trò và kiến trúc
 
-ShopFlow là website bán nhạc cụ. Backend cung cấp dữ liệu sản phẩm và danh mục, tài khoản, giỏ/đặt hàng, vận hành đơn, đánh giá và chat hỗ trợ. Các chức năng này được phân quyền theo vai trò. Giỏ storefront hiện lưu trên trình duyệt; không mô tả đó là giỏ đồng bộ server.
+ShopFlow là website bán nhạc cụ. Backend cung cấp dữ liệu sản phẩm và danh mục, tài khoản, đặt hàng, vận hành đơn, đánh giá và chat hỗ trợ. Các chức năng này được phân quyền theo vai trò. Giỏ storefront hiện lưu trên trình duyệt; không mô tả đó là giỏ đồng bộ server.
 
 Giao diện Vue chạy trên Vercel. Request REST có tiền tố `/backend` được chuyển đến ứng dụng Spring Boot trên Railway; ứng dụng đọc và ghi PostgreSQL. Chat dùng thêm kết nối WebSocket trực tiếp đến backend, với vé ngắn hạn để xác thực. Cấu hình và phiên bản triển khai thực tế do người quản lý môi trường xác nhận.
 
