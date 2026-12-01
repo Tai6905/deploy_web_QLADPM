@@ -2,6 +2,8 @@
 
 ShopFlow includes a Vue storefront and operations workspace backed by a Spring Boot API and PostgreSQL.
 
+Vietnamese handoff: [user guide](docs/huong-dan-su-dung.md) and [backend report contribution](docs/bao-cao-backend.md). Before starting locally, configure an isolated database; the default configuration may refer to the team's shared service.
+
 The API runs on port `18081` and connects directly to PostgreSQL on Aiven with SSL. Docker is not required.
 
 For a hosted project demo, follow [Vercel frontend + Railway Java backend deployment](docs/deploy-vercel-railway.md). The repository includes deployment configuration; replace the example backend domain in `vercel.json` before deploying.
