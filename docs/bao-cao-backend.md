@@ -31,6 +31,7 @@ RabbitMQ không có trong baseline `final` được rà. Thiết kế cũ có s�
 ## 5. Kiểm thử và minh chứng
 
 - Bộ `AuthHttpIntegrationTest` đã chạy ngày 01/12/2026 với H2 cô lập: 41 test, 0 thất bại, 0 lỗi, 0 bỏ qua. Lần chạy dùng commit `9b20bd4`; so với `fc365b1`, mã nghiệp vụ backend không đổi, nhưng điều này không thay cho test trên deployment.
+- Kiểm tra từ clone `fc365b1`: frontend 70 test đạt và build thành công; backend 74 test không lỗi, trong đó 3 test PostgreSQL mặc định bỏ qua. Chạy riêng 3 test đó trên PostgreSQL 16 cô lập: cả 3 đạt. Backend khởi tạo 21 migration trên DB trống; Vite proxy trả sản phẩm mẫu qua API. Chưa kiểm thử toàn bộ giao diện hoặc luồng mua hàng trên database mới.
 - Tài liệu API triển khai đã trả HTTP 200 khi chưa đăng nhập trong lần kiểm tra ngày 01/12/2026. Ảnh `401` chứng minh chặn request chưa đăng nhập, không chứng minh phân quyền giữa các vai trò.
 - Bổ sung vào báo cáo chung các ảnh thực tế có nguồn và thời điểm: giao diện sản phẩm và response API, chat hai phiên, đơn thử và kết quả test phân quyền. Không dùng ảnh cũ như thể là kết quả demo hiện tại.
 

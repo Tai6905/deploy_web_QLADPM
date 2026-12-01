@@ -2,7 +2,7 @@
 
 ShopFlow includes a Vue storefront and operations workspace backed by a Spring Boot API and PostgreSQL.
 
-Vietnamese handoff: [user guide](docs/huong-dan-su-dung.md) and [backend report contribution](docs/bao-cao-backend.md). Before starting locally, configure an isolated database; the default configuration may refer to the team's shared service.
+Vietnamese handoff: [isolated local setup](docs/huong-dan-cai-dat-local.md), [user guide](docs/huong-dan-su-dung.md) and [backend report contribution](docs/bao-cao-backend.md). Before starting locally, configure an isolated database; the default configuration may refer to the team's shared service.
 
 The API runs on port `18081` and connects directly to PostgreSQL on Aiven with SSL. Docker is not required.
 
