@@ -1,5 +1,5 @@
 // Read-only deployment check: no credentials, cookies, or database writes.
-const site = (process.argv[2] || 'https://deploy-web-qladpm.vercel.app').replace(/\/$/, '');
+import { pathToFileURL } from 'node:url';
 const required = {
   '/api/chat/rooms': ['get', 'post'], '/api/chat/rooms/{roomId}/socket-ticket': ['post'], '/api/chat/rooms/{id}/messages': ['get', 'post'],
   '/admin/customers': ['get'], '/api/account/tracking-orders': ['get'],
@@ -10,13 +10,15 @@ const required = {
   '/conversations': ['get', 'post'], '/conversations/{id}/messages': ['get', 'post'],
   '/admin/analytics/top-products': ['get'],
 };
-async function json(path) {
-  const response = await fetch(`${site}/backend${path}`, { signal: AbortSignal.timeout(20000), headers: { Accept: 'application/json' }, cache: 'no-store' });
-  if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
-  if (!response.headers.get('content-type')?.includes('application/json')) throw new Error(`${path}: expected JSON; check the Vercel proxy.`);
-  return response.json();
-}
-try {
+export async function checkDeployment(origin, { direct = false, timeout = 20000 } = {}) {
+  const site = origin.replace(/\/$/, '');
+  const prefix = direct ? '' : '/backend';
+  async function json(path) {
+    const response = await fetch(`${site}${prefix}${path}`, { signal: AbortSignal.timeout(timeout), headers: { Accept: 'application/json' }, cache: 'no-store' });
+    if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
+    if (!response.headers.get('content-type')?.includes('application/json')) throw new Error(`${path}: expected JSON; check the backend URL and proxy.`);
+    return response.json();
+  }
   const [session, specification] = await Promise.all([json('/api/auth/session'), json('/v3/api-docs')]);
   if (session.authenticated !== false) throw new Error('Unexpected public session response.');
   for (const [path, methods] of Object.entries(required)) {
@@ -24,10 +26,18 @@ try {
       if (!specification.paths?.[path]?.[method]) throw new Error(`Backend is missing ${method.toUpperCase()} ${path}. Deploy the latest commit on the configured backend host.`);
     }
   }
-  const response = await fetch(`${site}/backend/api/chat/rooms`, { signal: AbortSignal.timeout(20000), cache: 'no-store' });
+  const response = await fetch(`${site}${prefix}/api/chat/rooms`, { signal: AbortSignal.timeout(timeout), cache: 'no-store' });
   if (response.status !== 401) throw new Error(`Unauthenticated Chat must return 401, received ${response.status}.`);
-  console.log('PASS: Vercel proxy/session, integrated backend API contracts and Chat authentication guard.');
-} catch (error) {
-  console.error(`FAIL: ${error.message}`);
-  process.exitCode = 1;
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const direct = process.argv.includes('--direct');
+  const site = process.argv.slice(2).find(arg => !arg.startsWith('--')) || 'https://deploy-web-qladpm.vercel.app';
+  try {
+    await checkDeployment(site, { direct });
+    console.log(`PASS: ${direct ? 'Direct backend' : 'Vercel proxy'}/session, integrated backend API contracts and Chat authentication guard.`);
+  } catch (error) {
+    console.error(`FAIL: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
