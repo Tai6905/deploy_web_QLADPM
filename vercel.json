@@ -7,20 +7,28 @@
   "build": {
     "env": {
       "VITE_API_BASE_URL": "/backend",
-      "VITE_CHAT_WS_URL": "wss://deploywebqladpm-production.up.railway.app/ws/support"
+      "VITE_CHAT_WS_URL": "wss://deploy-web-qladpm.onrender.com/ws/support"
     }
   },
   "headers": [
     {
       "source": "/backend/:path*",
-      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
     }
   ],
   "rewrites": [
     {
       "source": "/backend/:path*",
-      "destination": "https://deploywebqladpm-production.up.railway.app/:path*"
+      "destination": "https://deploy-web-qladpm.onrender.com/:path*"
     },
-    { "source": "/:path*", "destination": "/index.html" }
+    {
+      "source": "/:path*",
+      "destination": "/index.html"
+    }
   ]
 }
