@@ -21,7 +21,7 @@ try {
   if (session.authenticated !== false) throw new Error('Unexpected public session response.');
   for (const [path, methods] of Object.entries(required)) {
     for (const method of methods) {
-      if (!specification.paths?.[path]?.[method]) throw new Error(`Backend is missing ${method.toUpperCase()} ${path}. Deploy the latest backend commit on Railway.`);
+      if (!specification.paths?.[path]?.[method]) throw new Error(`Backend is missing ${method.toUpperCase()} ${path}. Deploy the latest commit on the configured backend host.`);
     }
   }
   const response = await fetch(`${site}/backend/api/chat/rooms`, { signal: AbortSignal.timeout(20000), cache: 'no-store' });

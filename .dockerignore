@@ -1,0 +1,16 @@
+.git
+.github
+.vscode
+node_modules
+dist
+outputs
+qldapm-02-261
+backend/target
+backend/.mvn
+backend/tools
+backend/accounts.local.properties
+backend/application-local.properties
+**/*.local.properties
+.env*
+*.dump
+docs
